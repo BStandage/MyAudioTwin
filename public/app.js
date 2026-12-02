@@ -426,7 +426,7 @@
     return y;
   }
 
-  async function drawCard(d) {
+  async function drawCard(d, found) {
     try {
       await Promise.all(['800 60px Unbounded', '700 46px "DM Sans"', '400 46px "DM Sans"'].map((f) => document.fonts.load(f)));
     } catch { /* fall back to system fonts */ }
@@ -462,12 +462,12 @@
     ctx.fillStyle = C.coral;
     ctx.font = `700 34px ${BODY}`;
     if ('letterSpacing' in ctx) ctx.letterSpacing = '5px';
-    ctx.fillText('LOOKING FOR MY AUDIO TWIN', cx, 250);
+    ctx.fillText(found ? 'FOUND MY AUDIO TWIN' : 'LOOKING FOR MY AUDIO TWIN', cx, 250);
     if ('letterSpacing' in ctx) ctx.letterSpacing = '0px';
     ctx.fillStyle = C.lime;
     const anyConnected = !!((d.bridge_artist_a && d.bridge_artist_b) || d.connected_song || d.shared_genre
       || Number.isInteger(d.shared_artist_count) || Number.isInteger(d.shared_listening_age_decade));
-    const heading = anyConnected ? "How we're connected" : 'Are you my twin?';
+    const heading = found ? 'Found them.' : anyConnected ? "How we're connected" : 'Are you my twin?';
     fitFont(ctx, heading, 800, 74, DISPLAY, 940);
     ctx.fillText(heading, cx, 350);
 
@@ -493,15 +493,15 @@
     ctx.fillStyle = C.lime;
     ctx.fillText(initials(d.display_name), x1 - 82, y + 6);
     ctx.fillStyle = C.peri;
-    ctx.fillText('?', x2 + 82, y + 6);
+    ctx.fillText(found ? initials(found.display_name) : '?', x2 + 82, y + 6);
     ctx.textBaseline = 'alphabetic';
 
     // The card, in words. Built from whatever this person's cards actually showed.
     // Numbers are drawn as bars: they are the part only a real twin knows.
     let ty = 1120;
     const hasBridge = !!(d.bridge_artist_a && d.bridge_artist_b);
-    const hasCount = Number.isInteger(d.shared_artist_count);
-    const hasPlays = Number.isInteger(d.connected_song_plays);
+    const hasCount = !found && Number.isInteger(d.shared_artist_count);
+    const hasPlays = !found && Number.isInteger(d.connected_song_plays);
     if (hasBridge) ty = richText(ctx, [['We both go from '], [d.bridge_artist_a, true], [' to '], [d.bridge_artist_b, true], [" like it's nothing."]], cx, ty, 900, 46, C.lime) + 28;
     const line2 = [];
     if (hasCount) line2.push(['000', true, true], [' of our top artists are the same. ']);
@@ -513,14 +513,21 @@
       else line2.push([' on repeat.']);
     }
     if (line2.length) ty = richText(ctx, line2, cx, ty, 900, 46, C.lime) + 28;
-    if (d.twin_city) ty = richText(ctx, [['You are somewhere near '], [d.twin_city, true], ['.']], cx, ty, 900, 46, C.lime) + 28;
-    if (!anyConnected && (Number.isInteger(d.twin_age) || d.twin_sign)) {
+    if (found) {
+      if (!hasBridge && !line2.length) ty = richText(ctx, [['Same ears, different person.']], cx, ty, 900, 46, C.lime) + 28;
+      ty = richText(ctx, [[`${found.confidence}%`, true], [' match. Proven with details only the two of us could know.']], cx, ty, 900, 46, C.lime) + 28;
+      // Only when there is room above the record at the bottom.
+      if (ty < 1440) ty = richText(ctx, [['Somewhere out there, someone has your exact ears.']], cx, ty - 4, 900, 38, C.peri) + 36;
+      richText(ctx, [['Find yours at'], [' ' + location.host.replace(/^www\./, ''), true]], cx, ty, 900, 46, '#ffffff');
+    }
+    if (!found && d.twin_city) ty = richText(ctx, [['You are somewhere near '], [d.twin_city, true], ['.']], cx, ty, 900, 46, C.lime) + 28;
+    if (!found && !anyConnected && (Number.isInteger(d.twin_age) || d.twin_sign)) {
       ty = richText(ctx, [['My card says your age is '], ['000', true, true], [' and your star sign is '], ['000000', true, true], ['.']], cx, ty, 900, 46, C.lime) + 28;
     }
     const hidden = (hasCount ? 1 : 0) + (hasPlays ? 1 : 0);
     const tease = hidden === 2 ? 'Only my real twin knows the two hidden numbers.' : hidden === 1 ? 'Only my real twin knows the hidden number.' : 'Only my real twin can prove it.';
-    ty = richText(ctx, [[tease]], cx, ty - 4, 900, 38, C.peri) + 36;
-    richText(ctx, [[hasBridge || d.connected_song ? 'Got this card? Prove it at' : 'Is this you? Prove it at'], [' ' + location.host.replace(/^www\./, ''), true]], cx, ty, 900, 46, '#ffffff');
+    if (!found) ty = richText(ctx, [[tease]], cx, ty - 4, 900, 38, C.peri) + 36;
+    if (!found) richText(ctx, [[hasBridge || d.connected_song ? 'Got this card? Prove it at' : 'Is this you? Prove it at'], [' ' + location.host.replace(/^www\./, ''), true]], cx, ty, 900, 46, '#ffffff');
 
     // Footer
     ctx.textAlign = 'center';
@@ -549,6 +556,7 @@
     return canvas;
   }
 
+  const foundText = () => `I found my audio twin. Find yours: ${location.origin}`;
   const shareText = () => (saved?.data?.bridge_artist_a && saved?.data?.bridge_artist_b
     ? `Looking for my audio twin. If you got this same "How we're connected" card, prove it here: ${location.origin}`
     : `Looking for my audio twin. If this sounds like you, prove it here: ${location.origin}`);
@@ -564,12 +572,13 @@
     setTimeout(() => URL.revokeObjectURL(url), 10_000);
   }
 
-  async function shareCard(canvas, btn) {
+  async function shareCard(canvas, btn, found) {
+    const caption = found ? foundText() : shareText();
     const file = await toFile(canvas);
     try {
       if (navigator.canShare?.({ files: [file] })) {
-        await navigator.share({ files: [file], text: shareText() });
-        track('card_shared');
+        await navigator.share({ files: [file], text: caption });
+        track(found ? 'found_card_shared' : 'card_shared');
         return;
       }
     } catch (err) {
@@ -577,20 +586,20 @@
     }
     // No file sharing here (most desktops): save the image and copy the caption.
     await saveCard(canvas);
-    try { await navigator.clipboard.writeText(shareText()); btn.textContent = 'Saved. Caption copied'; }
+    try { await navigator.clipboard.writeText(caption); btn.textContent = 'Saved. Caption copied'; }
     catch { btn.textContent = 'Saved'; }
   }
 
-  async function posterSection() {
+  async function posterSection(found) {
     const wrap = el('div', 'step-body');
-    const canvas = await drawCard(saved.data);
+    const canvas = await drawCard(saved.data, found);
     canvas.className = 'poster';
     canvas.setAttribute('role', 'img');
-    canvas.setAttribute('aria-label', saved.data.bridge_artist_a && saved.data.bridge_artist_b
+    canvas.setAttribute('aria-label', found ? 'Share card: I found my audio twin' : saved.data.bridge_artist_a && saved.data.bridge_artist_b
       ? `Share card: bridge artists ${saved.data.bridge_artist_a} and ${saved.data.bridge_artist_b}`
       : 'Share card: looking for my audio twin');
     const row = el('div', 'row mid');
-    const shareBtn = button('Share my card', 'cta', () => shareCard(canvas, shareBtn));
+    const shareBtn = button(found ? 'Share that I found them' : 'Share my card', 'cta', () => shareCard(canvas, shareBtn, found));
     row.append(shareBtn, button('Save image', 'ghost', () => saveCard(canvas)));
     wrap.append(canvas, row);
     return wrap;
@@ -661,6 +670,9 @@
         el('h2', '', 'Found them.'),
         el('p', 'lede', 'Somewhere out there, someone has your exact ears. Turns out they were looking too.'),
         ...matches.map(matchCard),
+        el('p', 'section-label', 'Tell everyone'),
+        el('p', 'hint', 'Post this card. It shows your initials only, never a name or contact.'),
+        await posterSection(matches[0]),
       );
     } else {
       results.append(
