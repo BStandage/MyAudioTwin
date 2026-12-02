@@ -55,17 +55,12 @@
   const initials = (name) =>
     [...String(name).trim()].filter((c) => /[\p{L}\p{N}]/u.test(c)).slice(0, 1).join('').toUpperCase() || '?';
 
-  // ---------- "My card didn't show this" ----------
-  // Every card field can be marked as not shown, so an empty box reads as a choice, not a mistake.
-  const SKIP_LABEL = "My card didn't show this";
+  // Card fields are all optional: a blank simply means the card didn't show it.
   function setSkipped(input, skipped) {
-    const wrap = input.closest('.field');
-    if (!wrap) return;
     input.disabled = skipped;
     if (skipped) input.value = '';
-    wrap.classList.toggle('skipped', skipped);
-    wrap.querySelector('.skip').textContent = skipped ? 'Not on my card. Undo' : SKIP_LABEL;
   }
+
   // The whole connected screen: some people never get one. The twin card alone is enough.
   const SKIP_ALL_LABEL = "Didn't get this screen? Skip";
   function setConnectedSkipped(skipped) {
@@ -85,12 +80,6 @@
       setConnectedSkipped(skip);
       if (skip) track('connected_skipped');
     });
-    for (const input of form.querySelectorAll('[data-skip]')) {
-      const label = input.closest('label');
-      const wrap = el('div', 'field');
-      label.replaceWith(wrap);
-      wrap.append(label, button(SKIP_LABEL, 'skip', () => setSkipped(input, !input.disabled)));
-    }
   }
   // Mirrors hasEnough() in lib/match.js: bridge artists, or location plus two more twin details.
   function hasEnough(d) {

@@ -36,8 +36,8 @@ Each person gives:
 3. **Their own age, star sign and nearest city.** Private: only ever compared, never returned by the API.
 
 **Every card field is optional.** A profile needs either both bridge artists, or the twin's location plus two
-more twin-card details; otherwise the form says "Add a couple more details so we can match you." Each card
-field has a "My card didn't show this" toggle so an empty box reads as a choice, not an error.
+more twin-card details; otherwise the form says "Add a couple more details so we can match you." Each section
+says once to leave blank anything the card didn't show.
 
 The listening-age decade ("Your listening ages are both in the 20s") is Wrapped's listening age for the pair.
 It is stored as `shared_listening_age_decade` and is never compared with, or read into, anyone's real age.
