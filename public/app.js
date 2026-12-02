@@ -5,7 +5,7 @@
   const FORM_STEPS = ['cards', 'you'];
   const ORDER = ['intro', ...FORM_STEPS, 'results'];
   const FIELDS = [
-    'bridge_artist_a', 'bridge_artist_b', 'connected_song', 'shared_artist_count', 'connected_song_plays',
+    'bridge_artist_a', 'bridge_artist_b', 'connected_song', 'shared_artist_count', 'shared_genre', 'connected_song_plays',
     'twin_city', 'twin_age', 'twin_sign', 'my_age', 'my_sign', 'my_city', 'display_name', 'contact',
   ];
   const NUMERIC = new Set(['shared_artist_count', 'connected_song_plays', 'twin_age', 'my_age']);
@@ -138,10 +138,12 @@
     }
   }
 
-  // ---------- screenshot reader (runs on the device; images are never uploaded) ----------
+  // ---------- screenshot reader ----------
+  // First choice: the server reads the cards with a vision model (handles any wording).
+  // Fallback: read them on this device with tesseract.js when the server reader is unavailable.
   const TESSERACT = 'https://cdn.jsdelivr.net/npm/tesseract.js@5.1.1/dist/tesseract.min.js';
   const SIGNS = ['Aries', 'Taurus', 'Gemini', 'Cancer', 'Leo', 'Virgo', 'Libra', 'Scorpio', 'Sagittarius', 'Capricorn', 'Aquarius', 'Pisces'];
-  const MONTH = '(?:Jan|Feb|Mar|Apr|May|Jun|Jul|Aug|Sep|Oct|Nov|Dec)[a-z]*';
+  const CARD_REQUIRED = ['bridge_artist_a', 'bridge_artist_b', 'connected_song', 'connected_song_plays', 'twin_age', 'twin_sign'];
 
   function loadScript(src) {
     return new Promise((resolve, reject) => {
@@ -152,6 +154,23 @@
       s.onerror = () => reject(new Error('reader failed to load'));
       document.head.append(s);
     });
+  }
+
+  // Downscale to a small JPEG before sending: a phone screenshot is far bigger than the reader needs.
+  async function toJpegBase64(file) {
+    const bmp = await createImageBitmap(file);
+    const scale = Math.min(1, 1280 / Math.max(bmp.width, bmp.height));
+    const canvas = document.createElement('canvas');
+    canvas.width = Math.round(bmp.width * scale);
+    canvas.height = Math.round(bmp.height * scale);
+    canvas.getContext('2d').drawImage(bmp, 0, 0, canvas.width, canvas.height);
+    return canvas.toDataURL('image/jpeg', 0.82).split(',')[1];
+  }
+
+  async function readOnServer(files) {
+    const images = await Promise.all(files.map(toJpegBase64));
+    const { fields } = await api('POST', '/api/read-cards', { images });
+    return fields;
   }
 
   // Light text on a dark, grainy card -> clean black text on white, which OCR reads far better.
@@ -175,7 +194,8 @@
     return canvas;
   }
 
-  // Pull whatever we can recognise out of the OCR text of either card.
+  // Pull whatever we can recognise out of OCR text. The cards use several phrasings, so these
+  // match on the stable part of each sentence and ignore filler ("Parallel lives.", "without missing a beat").
   function parseShot(raw) {
     const out = {};
     const lines = raw.split(/\n/).map((s) => s.replace(/[|_~`*]/g, ' ').replace(/[‘’]/g, "'").replace(/\s+/g, ' ').trim()).filter(Boolean);
@@ -183,58 +203,80 @@
     const tidy = (s) => s.replace(/^[^\p{L}\p{N}(]+|[^\p{L}\p{N}?!.)]+$/gu, '').trim();
     let m;
 
-    // "How we're connected"
-    if ((m = /jump from (.+?) to (.+?) without/i.exec(flat))) {
+    // "We both jump from X to Y without missing a beat." / "You two hop from X to Y. Parallel lives."
+    // Y ends at known filler or at the start of the next sentence the cards use.
+    if ((m = /\b(?:jump|hop|go|leap|skip|bounce|move|switch)\w* from (.+?) to (.+?)(?=\s+without missing|\s+like it|\.?\s+Parallel lives|\.\s+(?:\d+ of|You share|We share|We each|You each)|\.?\s*$)/i.exec(flat))
+      || (m = /\bfrom (.+?) to (.+?)(?=\s+without missing|\.?\s+Parallel lives|\.\s+(?:\d+ of|You share|We share|We each|You each)|\.?\s*$)/i.exec(flat))) {
       out.bridge_artist_a = tidy(m[1]);
-      out.bridge_artist_b = tidy(m[2]);
+      out.bridge_artist_b = tidy(m[2]).replace(/\.$/, '');
     }
-    if ((m = /(\d+) of our top artists/i.exec(flat))) out.shared_artist_count = m[1];
-    if ((m = /each played (.+?) by .+? more than (\d+)/i.exec(flat)) || (m = /each played (.+?) more than (\d+)/i.exec(flat))) {
+    if ((m = /(\d+) of (?:our|your) top artists/i.exec(flat))) out.shared_artist_count = m[1];
+    if ((m = /share (.+?) as (?:a|your|our) top genre/i.exec(flat))) out.shared_genre = tidy(m[1]);
+    // "(We|You) each played SONG by ARTIST [more than] N times"
+    if ((m = /each played (.+?) by .+? (?:more than |over )?(\d+) times?/i.exec(flat)) || (m = /each played (.+?) (?:more than |over )?(\d+) times?/i.exec(flat))) {
       out.connected_song = tidy(m[1]);
       out.connected_song_plays = m[2];
     }
 
-    // "My Audio Twin"
-    const at = lines.findIndex((l) => /located close/i.test(l));
+    // "Located close to:" / "Your audio twin is close to" -> the rest of that line, or the next line
+    const at = lines.findIndex((l) => /\b(?:close to|located (?:near|in)|is near)\b/i.test(l));
     if (at !== -1) {
-      const city = tidy(lines[at].replace(/.*located close to:?/i, '')) || tidy(lines[at + 1] || '');
+      const city = tidy(lines[at].replace(/.*\b(?:close to|located (?:near|in)|is near):?/i, '')) || tidy(lines[at + 1] || '');
       if (city) out.twin_city = city;
       const sign = SIGNS.find((s) => new RegExp(`\\b${s}\\b`, 'i').test(flat));
       if (sign) out.twin_sign = sign;
-      if ((m = new RegExp(`\\b(${MONTH})\\.? ((?:19|20)\\d\\d)\\b`, 'i').exec(flat))) out.twin_joined = `${m[1]} ${m[2]}`;
       const age = lines.findIndex((l) => /\bage\b/i.test(l));
-      if (age !== -1 && (m = /\b(\d{2})\b/.exec(lines[age + 1] || ''))) out.twin_age = m[1];
-      const when = lines.findIndex((l) => /usually listens/i.test(l));
-      if (when !== -1 && (m = new RegExp(`^([A-Za-z][A-Za-z ]*?)(?=\\s+${MONTH}|\\s*\\d|\\s*$)`, 'i').exec(lines[when + 1] || ''))) {
-        out.twin_listens = m[1].trim();
-      }
+      if (age !== -1 && ((m = /\bage:?\s*(\d{2})\b/i.exec(lines[age])) || (m = /\b(\d{2})\b/.exec(lines[age + 1] || '')))) out.twin_age = m[1];
     }
     return out;
   }
 
-  async function readShots(files, status) {
-    status.textContent = 'Reading your screenshots…';
+  async function readOnDevice(files) {
+    await loadScript(TESSERACT);
+    const worker = await window.Tesseract.createWorker('eng');
     let found = {};
-    let worker;
+    let seen = '';
     try {
-      await loadScript(TESSERACT);
-      worker = await window.Tesseract.createWorker('eng');
       for (const file of files) {
         const { data } = await worker.recognize(await prepImage(file));
+        seen += data.text + '\n';
         found = { ...found, ...parseShot(data.text) };
       }
-    } catch {
-      status.textContent = "Couldn't read screenshots on this device. Type it in instead.";
-      return;
     } finally {
-      worker?.terminate();
+      worker.terminate();
     }
-    const keys = Object.keys(found).filter((k) => form.elements[k]);
+    // Tell the server what the fallback could not find (text only, never the image).
+    const missing = CARD_REQUIRED.filter((k) => !found[k]);
+    if (missing.length) {
+      api('POST', '/api/parse-log', { missing: Object.keys(found).length ? missing : ['unrecognized_card'], detail: seen.slice(0, 1500) }).catch(() => {});
+    }
+    return found;
+  }
+
+  async function readShots(files, status) {
+    status.classList.remove('ok');
+    status.textContent = 'Reading your screenshots…';
+    let found;
+    try {
+      found = await readOnServer(files);
+    } catch {
+      try { found = await readOnDevice(files); }
+      catch { status.textContent = "Couldn't read screenshots right now. Type it in below."; return; }
+    }
+    const keys = Object.keys(found).filter((k) => form.elements[k] && found[k] !== null && found[k] !== '');
     for (const k of keys) form.elements[k].value = found[k];
-    if (keys.length) { status.classList.add('ok'); track('screenshots_read'); }
-    status.textContent = keys.length
-      ? `Got ${keys.length} detail${keys.length === 1 ? '' : 's'} from your screenshot${files.length === 1 ? '' : 's'}. Check them as you go.`
-      : "Couldn't find a twin card in that. Type it in instead.";
+    // Highlight whatever still needs typing so the confirm step is obvious.
+    const todo = CARD_REQUIRED.filter((k) => !form.elements[k].value);
+    for (const k of CARD_REQUIRED) form.elements[k].classList.toggle('needs', todo.includes(k));
+    if (!keys.length) {
+      status.textContent = "Couldn't find a twin card in that. Type it in below.";
+      return;
+    }
+    status.classList.add('ok');
+    track('screenshots_read');
+    status.textContent = todo.length
+      ? `Got ${keys.length} detail${keys.length === 1 ? '' : 's'}. Fill in the ${todo.length} highlighted, and check the rest.`
+      : `Got ${keys.length} details. Check they match your cards, then continue.`;
   }
 
   // ---------- shareable card (1080x1920, drawn on canvas) ----------
@@ -387,10 +429,14 @@
     // The card, in words
     let ty = 1120;
     ty = richText(ctx, [['We both go from '], [d.bridge_artist_a, true], [' to '], [d.bridge_artist_b, true], [" like it's nothing."]], cx, ty, 900, 46, C.lime) + 28;
-    const line2 = [['000', true, true], [' of our top artists are the same. We each played '], [d.connected_song, true], [' more than '], ['000', true, true], [' times.']];
+    const hasCount = Number.isInteger(d.shared_artist_count);
+    const line2 = [];
+    if (hasCount) line2.push(['000', true, true], [' of our top artists are the same. ']);
+    if (d.shared_genre) line2.push(['We share '], [d.shared_genre, true], [' as a top genre. ']);
+    line2.push(['We each played '], [d.connected_song, true], [' '], ['000', true, true], [' times.']);
     ty = richText(ctx, line2, cx, ty, 900, 46, C.lime) + 28;
     if (d.twin_city) ty = richText(ctx, [['You are somewhere near '], [d.twin_city, true], ['.']], cx, ty, 900, 46, C.lime) + 28;
-    ty = richText(ctx, [['Only my real twin knows the two hidden numbers.']], cx, ty - 4, 900, 38, C.peri) + 36;
+    ty = richText(ctx, [[hasCount ? 'Only my real twin knows the two hidden numbers.' : 'Only my real twin knows the hidden number.']], cx, ty - 4, 900, 38, C.peri) + 36;
     richText(ctx, [['Got this card? Prove it at'], [' ' + location.host.replace(/^www\./, ''), true]], cx, ty, 900, 46, '#ffffff');
 
     // Footer
@@ -565,6 +611,7 @@
     if (files.length) await readShots(files, $('#shots-status'));
     e.target.value = '';
   });
+  form.addEventListener('input', (e) => e.target.classList?.remove('needs'));
   $('#start').addEventListener('click', () => { track('start'); show('cards'); });
   $('#back').addEventListener('click', () => show(ORDER[ORDER.indexOf(current) - 1]));
   form.addEventListener('submit', (e) => {

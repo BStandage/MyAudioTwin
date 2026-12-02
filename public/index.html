@@ -78,7 +78,7 @@
               <input type="file" id="shots" accept="image/*" multiple>
               <span>Upload my screenshots</span>
             </label>
-            <p class="hint" id="shots-status" role="status">Your "How we're connected" and "My Audio Twin" shares. They're read on your device and never leave it. Or just type it in below.</p>
+            <p class="hint" id="shots-status" role="status">Your "How we're connected" and "My Audio Twin" shares. We read them to fill this in and never keep the images. Or just type it in below.</p>
           </div>
 
           <fieldset class="group">
@@ -93,13 +93,17 @@
               <input name="connected_song" required maxlength="120" enterkeyhint="next" placeholder="Song title">
             </label>
             <div class="grid2">
-              <label>Artists you share
-                <input name="shared_artist_count" type="number" inputmode="numeric" required min="0" max="100000" step="1" enterkeyhint="next" placeholder="22">
-              </label>
               <label>Plays of that song
                 <input name="connected_song_plays" type="number" inputmode="numeric" required min="0" max="1000000" step="1" enterkeyhint="next" placeholder="27">
               </label>
+              <label>Artists you share
+                <input name="shared_artist_count" type="number" inputmode="numeric" min="0" max="100000" step="1" enterkeyhint="next" placeholder="If shown">
+              </label>
             </div>
+            <label>Top genre you share
+              <input name="shared_genre" maxlength="40" enterkeyhint="next" placeholder="If your card shows one">
+            </label>
+            <p class="hint">Cards differ. Leave a box empty if yours doesn't show it.</p>
           </fieldset>
 
           <fieldset class="group">

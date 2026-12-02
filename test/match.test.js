@@ -69,8 +69,17 @@ test('copying the public card is not enough', () => {
   assert.equal(verify(ana(), impostor), false);
 });
 
+test('cards with a shared genre and no artist count verify', () => {
+  const a = ana({ count: null }); a.shared_genre = 'Indie Rock';
+  const b = bo({ count: null }); b.shared_genre = 'indie rock';
+  assert.equal(verify(a, b), true);
+  b.shared_genre = 'Shoegaze';
+  assert.equal(verify(a, b), false);
+  assert.equal(verify(ana({ count: null }), bo()), true); // one left the optional count empty
+});
+
 test('wrong hidden numbers fail even with good facts', () => {
   assert.equal(verify(ana(), bo({ plays: 41 })), false);
   assert.equal(verify(ana(), bo({ count: 16 })), false);
-  assert.equal(verify(ana({ plays: null }), bo({ plays: null })), false);
+  assert.equal(verify(ana({ plays: null }), bo({ plays: null })), false); // plays is always required
 });

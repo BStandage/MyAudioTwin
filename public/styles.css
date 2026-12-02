@@ -270,6 +270,8 @@ button { font: inherit; cursor: pointer; }
 
 .callout { margin: 0; padding: 0.9rem 1.05rem; border-radius: 16px; border: 1.5px solid rgba(212, 245, 122, 0.45); background: rgba(212, 245, 122, 0.09); color: var(--text); font-size: 1rem; }
 
+input.needs, select.needs { border-color: var(--coral); box-shadow: 0 0 0 4px rgba(255, 127, 106, 0.16); }
+
 .foot { padding: 0.6rem 0 0.2rem; text-align: center; color: #7d8174; font-size: 0.78rem; }
 
 @media (min-width: 40rem) {

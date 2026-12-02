@@ -7,6 +7,7 @@
   "scripts": {
     "dev": "wrangler d1 migrations apply myaudiotwin --local && wrangler dev",
     "deploy": "wrangler d1 migrations apply myaudiotwin --remote && wrangler deploy && wrangler deploy -c www/wrangler.toml",
+    "parse-log": "wrangler d1 execute myaudiotwin --remote --command \"SELECT datetime(created_at/1000,'unixepoch') AS at, source, missing, detail FROM parse_log ORDER BY id DESC LIMIT 50\"",
     "test": "node --test"
   },
   "devDependencies": {

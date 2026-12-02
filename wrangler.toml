@@ -5,6 +5,9 @@ compatibility_date = "2025-09-01"
 # The domain is registered in the same Cloudflare account, so the Worker can claim it directly.
 routes = [{ pattern = "myaudiotwin.app", custom_domain = true }]
 
+[ai]
+binding = "AI"
+
 [assets]
 directory = "./public"
 binding = "ASSETS"
