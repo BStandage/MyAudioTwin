@@ -444,7 +444,7 @@
     glowBlob(ctx, cx, 1560, 1000, 240, C.moss, 0.7);
 
     // Our horizon: a giant record rising from the bottom edge.
-    const ry = 2560, rr = 900;
+    const ry = found ? 2710 : 2560, rr = 900;
     const grooves = [C.peri, C.coral, C.teal, C.lime, C.peri, C.coral, C.teal];
     ctx.fillStyle = C.ink;
     ctx.beginPath(); ctx.arc(cx, ry, rr, 0, Math.PI * 2); ctx.fill();
@@ -472,7 +472,7 @@
     ctx.fillText(heading, cx, 350);
 
     // Two overlapping rings: me, and whoever you are.
-    const y = 760, r = 215, x1 = cx - 150, x2 = cx + 150;
+    const y = found ? 640 : 760, r = found ? 180 : 215, x1 = cx - (found ? 126 : 150), x2 = cx + (found ? 126 : 150);
     glowRing(ctx, x1, y, r, C.lime);
     glowRing(ctx, x2, y, r, '#eef0ff');
     ctx.fillStyle = '#161713';
@@ -484,60 +484,121 @@
     ctx.beginPath(); ctx.arc(x2, y, r - 4, 0, Math.PI * 2); ctx.fill();
     ctx.restore();
     ctx.strokeStyle = C.ink; ctx.lineWidth = 16; ctx.lineCap = 'round';
-    for (const [dx, h] of [[-36, 44], [0, 120], [36, 44]]) {
+    for (const [dx, h] of found ? [[-30, 36], [0, 100], [30, 36]] : [[-36, 44], [0, 120], [36, 44]]) {
       ctx.beginPath(); ctx.moveTo(cx + dx, y - h / 2); ctx.lineTo(cx + dx, y + h / 2); ctx.stroke();
     }
     ctx.textAlign = 'center';
     ctx.textBaseline = 'middle';
-    ctx.font = `800 120px ${DISPLAY}`;
+    ctx.font = `800 ${found ? 100 : 120}px ${DISPLAY}`;
     ctx.fillStyle = C.lime;
-    ctx.fillText(initials(d.display_name), x1 - 82, y + 6);
+    ctx.fillText(initials(d.display_name), x1 - (found ? 68 : 82), y + 6);
     ctx.fillStyle = C.peri;
-    ctx.fillText(found ? initials(found.display_name) : '?', x2 + 82, y + 6);
+    ctx.fillText(found ? initials(found.display_name) : '?', x2 + (found ? 68 : 82), y + 6);
     ctx.textBaseline = 'alphabetic';
 
-    // The card, in words. Built from whatever this person's cards actually showed.
-    // Numbers are drawn as bars: they are the part only a real twin knows.
-    let ty = 1120;
-    const hasBridge = !!(d.bridge_artist_a && d.bridge_artist_b);
-    const hasCount = !found && Number.isInteger(d.shared_artist_count);
-    const hasPlays = !found && Number.isInteger(d.connected_song_plays);
-    if (hasBridge) ty = richText(ctx, [['We both go from '], [d.bridge_artist_a, true], [' to '], [d.bridge_artist_b, true], [" like it's nothing."]], cx, ty, 900, 46, C.lime) + 28;
-    const line2 = [];
-    if (hasCount) line2.push(['000', true, true], [' of our top artists are the same. ']);
-    if (d.shared_genre) line2.push(['We share '], [d.shared_genre, true], [' as a top genre. ']);
-    if (Number.isInteger(d.shared_listening_age_decade)) line2.push(['Our listening ages are both in the '], [`${d.shared_listening_age_decade}s`, true], ['. ']);
-    if (d.connected_song) {
-      line2.push(['We each played '], [d.connected_song, true]);
-      if (hasPlays) line2.push([' '], ['000', true, true], [' times.']);
-      else line2.push([' on repeat.']);
-    }
-    if (line2.length) ty = richText(ctx, line2, cx, ty, 900, 46, C.lime) + 28;
     if (found) {
-      if (!hasBridge && !line2.length) ty = richText(ctx, [['Same ears, different person.']], cx, ty, 900, 46, C.lime) + 28;
-      ty = richText(ctx, [[`${found.confidence}%`, true], [' match. Proven with details only the two of us could know.']], cx, ty, 900, 46, C.lime) + 28;
-      // Only when there is room above the record at the bottom.
-      if (ty < 1440) ty = richText(ctx, [['Somewhere out there, someone has your exact ears.']], cx, ty - 4, 900, 38, C.peri) + 36;
-      richText(ctx, [['Find yours at'], [' ' + location.host.replace(/^www\./, ''), true]], cx, ty, 900, 46, '#ffffff');
+      // What we have in common, as big values with small labels. No sentences.
+      const label = (text, yy) => {
+        ctx.fillStyle = C.coral;
+        ctx.font = `700 26px ${BODY}`;
+        if ('letterSpacing' in ctx) ctx.letterSpacing = '4px';
+        ctx.fillText(text.toUpperCase(), cx, yy);
+        if ('letterSpacing' in ctx) ctx.letterSpacing = '0px';
+      };
+      const big = (text, yy, size, color = C.lime, width = 940) => {
+        ctx.fillStyle = color;
+        fitFont(ctx, text, 800, size, DISPLAY, width);
+        ctx.fillText(text, cx, yy);
+      };
+      const hasBridge = !!(d.bridge_artist_a && d.bridge_artist_b);
+      const tiles = [];
+      if (Number.isInteger(d.shared_artist_count)) tiles.push([String(d.shared_artist_count), 'top artists shared']);
+      if (Number.isInteger(d.connected_song_plays) && d.connected_song) tiles.push([String(d.connected_song_plays), 'plays each']);
+      if (d.shared_genre) tiles.push([d.shared_genre, 'shared top genre']);
+      if (Number.isInteger(d.shared_listening_age_decade)) tiles.push([`${d.shared_listening_age_decade}s`, 'listening age']);
+      const nothing = !hasBridge && !d.connected_song && !tiles.length;
+      // Center the block between the rings and the footer.
+      const height = (hasBridge ? 215 : 0) + (d.connected_song ? 150 : 0) + (tiles.length ? 175 : 0) + (nothing ? 150 : 0) + 90;
+      let ty = 900 + Math.max(0, (650 - height) / 2);
+      if (hasBridge) {
+        label('Our bridge artists', ty + 30);
+        big(d.bridge_artist_a, ty + 95, 58);
+        big(d.bridge_artist_b, ty + 165, 58, C.peri);
+        ty += 215;
+      }
+      if (d.connected_song) {
+        label('Both had on repeat', ty + 30);
+        big(d.connected_song, ty + 95, 54, '#ffffff');
+        ty += 150;
+      }
+      if (tiles.length) {
+        const w = 940 / tiles.length;
+        tiles.forEach(([value, text], i) => {
+          const tx = cx - 470 + w * (i + 0.5);
+          ctx.fillStyle = C.lime;
+          fitFont(ctx, value, 800, 68, DISPLAY, w - 36);
+          ctx.fillText(value, tx, ty + 85);
+          ctx.fillStyle = 'rgba(241,242,234,.75)';
+          ctx.font = `400 26px ${BODY}`;
+          ctx.fillText(text, tx, ty + 128);
+        });
+        ty += 175;
+      }
+      if (nothing) {
+        label('Verified twins', ty + 30);
+        big('Same ears, different person.', ty + 95, 50);
+        ty += 150;
+      }
+      big(`${found.confidence}% match`, ty + 70, 54, C.coral);
+    } else {
+      // The card, in words. Built from whatever this person's cards actually showed.
+      // Numbers are drawn as bars: they are the part only a real twin knows.
+      let ty = 1120;
+      const hasBridge = !!(d.bridge_artist_a && d.bridge_artist_b);
+      const hasCount = Number.isInteger(d.shared_artist_count);
+      const hasPlays = Number.isInteger(d.connected_song_plays);
+      // While looking, the numbers are drawn as bars (only a real twin knows them). Once the twin
+      // is found there is nothing left to prove, so the card shows them off.
+      const num = (n) => (found ? [String(n), true] : ['000', true, true]);
+      if (hasBridge) ty = richText(ctx, [['We both go from '], [d.bridge_artist_a, true], [' to '], [d.bridge_artist_b, true], [" like it's nothing."]], cx, ty, 900, 46, C.lime) + 28;
+      const line2 = [];
+      if (hasCount) line2.push(num(d.shared_artist_count), [' of our top artists are the same. ']);
+      if (d.shared_genre) line2.push(['We share '], [d.shared_genre, true], [' as a top genre. ']);
+      if (Number.isInteger(d.shared_listening_age_decade)) line2.push(['Our listening ages are both in the '], [`${d.shared_listening_age_decade}s`, true], ['. ']);
+      if (d.connected_song) {
+        line2.push(['We each played '], [d.connected_song, true]);
+        if (hasPlays) line2.push([' '], num(d.connected_song_plays), [' times.']);
+        else line2.push([' on repeat.']);
+      }
+      if (line2.length) ty = richText(ctx, line2, cx, ty, 900, 46, C.lime) + 28;
+      if (!found && d.twin_city) ty = richText(ctx, [['You are somewhere near '], [d.twin_city, true], ['.']], cx, ty, 900, 46, C.lime) + 28;
+      if (!found && !anyConnected && (Number.isInteger(d.twin_age) || d.twin_sign)) {
+        ty = richText(ctx, [['My card says your age is '], ['000', true, true], [' and your star sign is '], ['000000', true, true], ['.']], cx, ty, 900, 46, C.lime) + 28;
+      }
+      const hidden = (hasCount ? 1 : 0) + (hasPlays ? 1 : 0);
+      const tease = hidden === 2 ? 'Only my real twin knows the two hidden numbers.' : hidden === 1 ? 'Only my real twin knows the hidden number.' : 'Only my real twin can prove it.';
+      if (!found) ty = richText(ctx, [[tease]], cx, ty - 4, 900, 38, C.peri) + 36;
+      if (!found) richText(ctx, [[hasBridge || d.connected_song ? 'Got this card? Prove it at' : 'Is this you? Prove it at'], [' ' + location.host.replace(/^www\./, ''), true]], cx, ty, 900, 46, '#ffffff');
+
     }
-    if (!found && d.twin_city) ty = richText(ctx, [['You are somewhere near '], [d.twin_city, true], ['.']], cx, ty, 900, 46, C.lime) + 28;
-    if (!found && !anyConnected && (Number.isInteger(d.twin_age) || d.twin_sign)) {
-      ty = richText(ctx, [['My card says your age is '], ['000', true, true], [' and your star sign is '], ['000000', true, true], ['.']], cx, ty, 900, 46, C.lime) + 28;
-    }
-    const hidden = (hasCount ? 1 : 0) + (hasPlays ? 1 : 0);
-    const tease = hidden === 2 ? 'Only my real twin knows the two hidden numbers.' : hidden === 1 ? 'Only my real twin knows the hidden number.' : 'Only my real twin can prove it.';
-    if (!found) ty = richText(ctx, [[tease]], cx, ty - 4, 900, 38, C.peri) + 36;
-    if (!found) richText(ctx, [[hasBridge || d.connected_song ? 'Got this card? Prove it at' : 'Is this you? Prove it at'], [' ' + location.host.replace(/^www\./, ''), true]], cx, ty, 900, 46, '#ffffff');
 
     // Footer
     ctx.textAlign = 'center';
     ctx.fillStyle = C.lime;
     const host = location.host.replace(/^www\./, '').toUpperCase();
-    fitFont(ctx, host, 800, 50, DISPLAY, 860);
-    ctx.fillText(host, cx, 1800);
+    if (found) {
+      ctx.fillStyle = '#ffffff';
+      ctx.font = `700 30px ${BODY}`;
+      if ('letterSpacing' in ctx) ctx.letterSpacing = '4px';
+      ctx.fillText('FIND YOURS AT', cx, 1630);
+      if ('letterSpacing' in ctx) ctx.letterSpacing = '0px';
+      ctx.fillStyle = C.lime;
+    }
+    fitFont(ctx, host, 800, found ? 58 : 50, DISPLAY, 860);
+    ctx.fillText(host, cx, found ? 1700 : 1800);
     ctx.fillStyle = 'rgba(241,242,234,.6)';
     ctx.font = `400 26px ${BODY}`;
-    ctx.fillText('Unofficial. Not affiliated with Spotify.', cx, 1856);
+    ctx.fillText('Unofficial. Not affiliated with Spotify.', cx, found ? 1752 : 1856);
 
     // Film grain
     const tile = document.createElement('canvas');
