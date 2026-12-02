@@ -104,5 +104,8 @@ twin card describes you. Contact details appear once **both** have tapped share.
 - `POST /api/profiles/:id/share` with `{ ref }`
 - `POST /api/read-cards` with `{ images: [base64 JPEG, ...] }` → `{ fields, cards }` (no auth, rate limited)
 - `POST /api/parse-log` with `{ missing, detail }` (used by the on-device fallback)
+- `GET /api/waiting` → `{ total, waiting, lines: [[count, text]] }` for the front-page ticker. Counts only
+  (artists, cities, star signs, age decades), groups of 3 or more, cached at the edge for 5 minutes.
+  "Waiting" means nobody else has entered the same bridge artists yet.
 
 The profile routes other than create need `Authorization: Bearer <token>`.
