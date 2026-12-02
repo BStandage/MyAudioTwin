@@ -50,6 +50,9 @@ every field stays editable, and anything not read is simply left blank.
 - **Server reader (first choice):** the browser downscales each screenshot and posts it to
   `/api/read-cards`, which asks a Workers AI vision model (`VISION_MODEL` in [src/worker.js](src/worker.js))
   for the fields as JSON. It goes by meaning, so the cards' different wordings all work. Images are not stored.
+- **Paid fallback (optional):** when the free Workers AI allowance is used up, the same request goes to
+  Gemini if a key is set with `npx wrangler secret put GEMINI_API_KEY`. `GEMINI_DAILY_CAP` in
+  [wrangler.toml](wrangler.toml) limits how many images it may read per day, which caps the bill.
 - **On-device fallback:** if that call fails (for example the free daily AI allowance is used up), the
   browser reads the screenshots itself with tesseract.js and tolerant patterns.
 - **Failure log:** a read is recorded in the `parse_log` table when a card is not recognised, a connected card

@@ -5,6 +5,12 @@ compatibility_date = "2025-09-01"
 # The domain is registered in the same Cloudflare account, so the Worker can claim it directly.
 routes = [{ pattern = "myaudiotwin.app", custom_domain = true }]
 
+# Fallback card reader, used when the free Workers AI allowance runs out.
+# The key is a secret: npx wrangler secret put GEMINI_API_KEY
+[vars]
+GEMINI_MODEL = "gemini-3.5-flash-lite"
+GEMINI_DAILY_CAP = "3000" # most images Gemini may read per day (a spending ceiling)
+
 [ai]
 binding = "AI"
 

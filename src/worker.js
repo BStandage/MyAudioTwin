@@ -16,6 +16,7 @@ const LIMITS = {
 };
 
 // Vision model used to read uploaded twin cards. Runs on Workers AI (free daily allowance).
+// When that runs out, Gemini takes over if a GEMINI_API_KEY secret is set (see readWithGemini).
 const VISION_MODEL = '@cf/google/gemma-4-26b-a4b-it';
 const MAX_IMAGES = 4;
 const MAX_IMAGE_B64 = 700_000; // ~500 KB per image after the browser has downscaled it
@@ -182,25 +183,73 @@ function cleanRead(o) {
   return out;
 }
 
-async function readOneCard(env, b64) {
-  const res = await env.AI.run(VISION_MODEL, {
-    messages: [
-      { role: 'system', content: READ_PROMPT },
-      {
-        role: 'user',
-        content: [
-          { type: 'text', text: 'Extract the details from this card.' },
-          { type: 'image_url', image_url: { url: `data:image/jpeg;base64,${b64}` } },
-        ],
-      },
+const readMessages = (b64, extra = '') => [
+  { role: 'system', content: READ_PROMPT + extra },
+  {
+    role: 'user',
+    content: [
+      { type: 'text', text: 'Extract the details from this card.' },
+      { type: 'image_url', image_url: { url: `data:image/jpeg;base64,${b64}` } },
     ],
-    response_format: { type: 'json_schema', json_schema: { name: 'card', schema: READ_SCHEMA } },
-    chat_template_kwargs: { enable_thinking: false },
-    max_tokens: 400,
-    temperature: 0,
+  },
+];
+
+// Reader 1: Workers AI. Free, but only up to a daily allowance that resets at 00:00 UTC.
+let workersAiOutUntil = 0; // once the allowance is gone, stop asking until it resets
+async function readWithWorkersAi(env, b64) {
+  if (Date.now() < workersAiOutUntil) throw new Error('workers ai allowance used up');
+  try {
+    const res = await env.AI.run(VISION_MODEL, {
+      messages: readMessages(b64),
+      response_format: { type: 'json_schema', json_schema: { name: 'card', schema: READ_SCHEMA } },
+      chat_template_kwargs: { enable_thinking: false },
+      max_tokens: 400,
+      temperature: 0,
+    });
+    const raw = res?.choices?.[0]?.message?.content ?? res?.response ?? '';
+    return typeof raw === 'string' ? raw : JSON.stringify(raw);
+  } catch (err) {
+    if (/4006|daily free allocation/i.test(String(err?.message))) workersAiOutUntil = (Math.floor(Date.now() / 86_400_000) + 1) * 86_400_000;
+    throw err;
+  }
+}
+
+// Reader 2: Gemini, on a paid key (secret GEMINI_API_KEY). Only used when reader 1 fails, and
+// never more than GEMINI_DAILY_CAP images a day, so the bill has a ceiling.
+const JSON_ONLY = `
+
+Reply with ONLY a JSON object with exactly these keys: ${Object.keys(READ_SCHEMA.properties).join(', ')}. No markdown, no other text.`;
+async function readWithGemini(env, b64) {
+  if (!env.GEMINI_API_KEY) throw new Error('no gemini key');
+  const day = new Date().toISOString().slice(0, 10);
+  const cap = Number(env.GEMINI_DAILY_CAP) || 3000;
+  const used = await env.DB
+    .prepare('INSERT INTO rate (k, n, expires) VALUES (?, 1, ?) ON CONFLICT(k) DO UPDATE SET n = n + 1 RETURNING n')
+    .bind(`gemini:${day}`, Date.now() + 2 * 86_400_000)
+    .first();
+  if (used.n > cap) throw new Error('gemini daily cap reached');
+  const res = await fetch('https://generativelanguage.googleapis.com/v1beta/openai/chat/completions', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${env.GEMINI_API_KEY}` },
+    body: JSON.stringify({ model: env.GEMINI_MODEL || 'gemini-3.5-flash-lite', messages: readMessages(b64, JSON_ONLY), temperature: 0, max_tokens: 800 }),
+    signal: AbortSignal.timeout(20_000),
   });
-  let raw = res?.choices?.[0]?.message?.content ?? res?.response ?? '';
-  if (typeof raw !== 'string') raw = JSON.stringify(raw);
+  if (!res.ok) throw new Error(`gemini ${res.status}: ${(await res.text()).slice(0, 200)}`);
+  const data = await res.json();
+  return String(data?.choices?.[0]?.message?.content ?? '');
+}
+
+async function readOneCard(env, b64) {
+  let raw;
+  let source = 'ai';
+  try {
+    raw = await readWithWorkersAi(env, b64);
+  } catch (err) {
+    source = 'gemini';
+    try { raw = await readWithGemini(env, b64); } catch (err2) {
+      throw new Error(`workers ai: ${err?.message || err} | gemini: ${err2?.message || err2}`);
+    }
+  }
   let parsed = {};
   try { parsed = JSON.parse(raw.slice(raw.indexOf('{'), raw.lastIndexOf('}') + 1)); } catch { /* logged below as unparseable */ }
   const type = ['connected', 'twin'].includes(parsed.card_type) ? parsed.card_type : 'other';
@@ -208,7 +257,7 @@ async function readOneCard(env, b64) {
   // Belt and braces: a connected card has no real age, and a twin card has no listening-age decade.
   if (type === 'connected') delete fields.twin_age;
   if (type === 'twin') delete fields.shared_listening_age_decade;
-  return { type, fields, raw };
+  return { type, fields, raw, source };
 }
 
 // Record a read that came back incomplete. Never stores the image: only which fields were
@@ -233,7 +282,8 @@ async function readCards(request, env) {
   try {
     reads = await Promise.all(images.map((b64) => readOneCard(env, b64)));
   } catch (err) {
-    // Out of free allowance, model unavailable, etc. The browser falls back to reading on-device.
+    // Every server reader failed (allowance used up and no Gemini key, cap reached, outage).
+    // The browser falls back to reading on-device.
     console.error('vision read failed:', err?.message || err);
     return json(503, { error: 'The reader is busy.', fallback: true });
   }
@@ -246,9 +296,9 @@ async function readCards(request, env) {
     const missing = r.type === 'other' ? ['unrecognized_card']
       : r.type === 'connected' ? (CARD_FIELDS.some((k) => k in r.fields) ? [] : ['no_connected_fields'])
       : EXPECTED.twin.filter((k) => !(k in r.fields));
-    if (missing.length) await logParse(env, 'ai', missing, r.raw);
+    if (missing.length) await logParse(env, r.source, missing, r.raw);
   }
-  return json(200, { fields, cards: reads.map((r) => r.type) });
+  return json(200, { fields, cards: reads.map((r) => r.type), readers: [...new Set(reads.map((r) => r.source))] });
 }
 
 // The on-device fallback reader reports its own misses here.
