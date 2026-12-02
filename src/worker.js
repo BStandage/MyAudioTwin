@@ -1,4 +1,4 @@
-import { norm, cityKey, signName, bridgeKey, normSong, compare, isMatch, hasEnough } from '../lib/match.js';
+import { norm, cityKey, signName, bridgeKey, normSong, compare, isMatch, isNearMiss, hasEnough } from '../lib/match.js';
 
 const SIGNS = ['Aries', 'Taurus', 'Gemini', 'Cancer', 'Leo', 'Virgo', 'Libra', 'Scorpio', 'Sagittarius', 'Capricorn', 'Aquarius', 'Pisces'];
 const COLS = [
@@ -7,6 +7,9 @@ const COLS = [
   'connected_song', 'connected_song_plays', 'bridge_key', 'song_key',
   'twin_city', 'twin_age', 'twin_sign', 'my_city', 'my_age', 'my_sign',
 ];
+// Changes to these (per profile, per day) are limited: they are what proves a twin.
+const PROOF_COLS = ['twin_age', 'twin_sign', 'twin_city', 'my_age', 'my_sign', 'my_city'];
+const MAX_PROOF_EDITS = 3;
 const WINDOW_MS = 10 * 60_000;
 // Per IP, per 10 minutes.
 const LIMITS = {
@@ -362,8 +365,8 @@ async function findMatches(env, me) {
         they_shared: theyShared.has(them.id),
         contact: mutual ? them.contact : null, // only after both people agree
       });
-    } else if (c.anchor) {
-      // Holds the public part of the card but not enough proof. Counted, never shown.
+    } else if (isNearMiss(c)) {
+      // Close, but something does not line up. Counted, never shown, and never says which detail.
       unverified += 1;
     }
   }
@@ -490,9 +493,19 @@ async function api(request, env, pathname, ctx) {
     if (await limited(request, env, 'write')) return json(429, SLOW_DOWN);
     const { profile, error } = parseProfile(await readJson(request));
     if (error) return json(400, { error });
+    // The details that prove a twin can only be changed a few times a day, so nobody can keep
+    // trying values until something matches. Fixing a typo in an artist or a name is not counted.
+    const proofChanged = PROOF_COLS.some((c) => String(profile[c] ?? '').toLowerCase() !== String(me[c] ?? '').toLowerCase());
+    const today = new Date().toISOString().slice(0, 10);
+    const editsToday = me.edit_day === today ? me.edit_count : 0;
+    if (proofChanged && editsToday >= MAX_PROOF_EDITS) {
+      console.warn(`edit limit reached, profile flagged: ${me.id}`);
+      await env.DB.prepare('UPDATE profiles SET flagged = flagged + 1 WHERE id = ?').bind(me.id).run();
+      return json(429, { error: "You've changed these details a few times today. Check them against your screenshot and try again tomorrow." });
+    }
     await env.DB
-      .prepare(`UPDATE profiles SET ${COLS.map((c) => `${c} = ?`).join(', ')}, updated_at = ? WHERE id = ?`)
-      .bind(...COLS.map((c) => profile[c]), Date.now(), me.id)
+      .prepare(`UPDATE profiles SET ${COLS.map((c) => `${c} = ?`).join(', ')}, updated_at = ?, edit_day = ?, edit_count = ? WHERE id = ?`)
+      .bind(...COLS.map((c) => profile[c]), Date.now(), proofChanged ? today : me.edit_day, proofChanged ? editsToday + 1 : me.edit_count, me.id)
       .run();
     return json(200, { id: me.id });
   }

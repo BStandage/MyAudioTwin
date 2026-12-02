@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { norm, normSong, bridgeKey, cityKey, hasEnough, compare, isMatch, signName } from '../lib/match.js';
+import { norm, normSong, bridgeKey, cityKey, hasEnough, compare, isMatch, isNearMiss, signName } from '../lib/match.js';
 
 // Build a stored-profile shape. Pass null / '' to leave a field out.
 const profile = (o = {}) => {
@@ -105,16 +105,26 @@ test('needs 3 overlapping fields', () => {
   assert.equal(isMatch(c), false);
 });
 
-test('one person typed only bridge artists, the other has a full card', () => {
-  // Bo's card gets Ana's age, sign and city right: two pieces of hard evidence on top of the artists.
+test('both directions must pass: a blank twin card cannot be verified', () => {
+  // Ana typed only her bridge artists. Bo's card describes her perfectly, but nothing she entered
+  // describes Bo, so it is not shown as a match.
   const a = profile({ song: '', plays: null, count: null, my_age: 31, my_sign: 'Leo', my_city: 'Tampa' });
   const c = compare(a, bo());
-  assert.equal(c.overlap, 4);
-  assert.equal(c.confidence, 100);
-  assert.equal(c.strong, 2);
-  assert.equal(isMatch(c), true);
-  // Age and sign alone, on top of popular artists, happen by chance among thousands of people.
-  assert.equal(matched(profile({ song: '', plays: null, count: null, my_age: 31, my_sign: 'Leo' }), bo()), false);
+  assert.equal(c.personal, 2);
+  assert.equal(isMatch(c), false);
+  assert.equal(isNearMiss(c), true); // worth a "double-check your details" nudge
+  // once she adds the age and sign from her twin card, it is a match
+  assert.equal(matched(profile({ song: '', plays: null, count: null, ...ANA }), bo()), true);
+});
+
+test('near miss: close cards get a nudge, strangers and repeat sign-ups do not', () => {
+  assert.equal(isNearMiss(compare(ana(), bo())), false); // a match is not a near miss
+  assert.equal(isNearMiss(compare(ana(), bo({ my_sign: 'Taurus' }))), true); // one detail off
+  // same popular artists and nothing else in common: just a stranger
+  const stranger = profile({ song: 'Other', plays: 3, count: 4, twin_age: 40, twin_sign: 'Gemini', twin_city: 'Oslo', my_age: 50, my_sign: 'Virgo', my_city: 'Lima' });
+  assert.equal(isNearMiss(compare(ana(), stranger)), false);
+  // the same person twice
+  assert.equal(isNearMiss(compare(ana(), ana({ my_city: 'Clearwater' }))), false);
 });
 
 test('age may be off by one, but a wrong age or star sign rules the pair out', () => {

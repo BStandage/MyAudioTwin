@@ -78,21 +78,24 @@ Two people are shown to each other only when it is certain. With thousands of si
 artists, ages bunched in the early twenties and twelve star signs collide by chance all the time, so all of
 these must hold:
 
-- confidence is at least 70%, across at least 3 shared fields
-- at least 2 matching details that are **not** on the public share card (play count, artist count, age, star
-  sign), so copying someone's post is never enough
+- **both directions pass:** each person's twin card gets the other's age (within one year) and star sign
+  (exactly) right. A blank twin card cannot be verified, so it cannot match
+- at least 4 fields in common, with confidence of at least 70%
 - if both gave bridge artists, they are the same pair
 - they do not hold the identical twin card (that is one person who signed up twice)
-- no wrong age or star sign anywhere (age may be off by one)
-- with matching bridge artists or song: at least 2 pieces of hard evidence, counting the hidden play count,
-  the hidden artist count, each card that gets both age and sign right, and each city that agrees. A
-  different city is ignored here (the card names a nearby metro area, people type their own town)
-- without them (twin-card-only profiles): each card gets the other person's age and star sign right, at
-  least one card names the other person's city, and neither names a different one
+- without matching bridge artists or song (twin-card-only profiles): at least one card also names the other
+  person's city, and neither names a different one. With them, a different city is ignored (the card names
+  a nearby metro area, people type their own town)
 
-People who share a card's public part but fail these are counted ("1 person entered your card but couldn't
-prove it") and never shown. A match shows the other person's display name, the confidence, and whether their
-twin card describes you. Contact details appear once **both** have tapped share.
+A **near miss** (same bridge artists and something more in common, but not a match) is never shown. Both
+people just see "some details don't line up, double-check yours against your screenshot", which never says
+which detail. Strangers who merely share popular artists, and repeat sign-ups, are not mentioned at all.
+
+The details that prove a twin (ages, signs, cities) can be changed at most 3 times a day per profile. Hitting
+the limit flags the profile (`flagged` column, counted on the admin page).
+
+A match shows the other person's display name and the confidence. Contact details appear once **both** have
+tapped share.
 
 ### Limits worth knowing
 

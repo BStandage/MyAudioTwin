@@ -27,6 +27,7 @@ async function stats(env) {
         (SELECT COUNT(*) FROM profiles WHERE created_at > ?3) AS today,
         (SELECT COUNT(*) FROM profiles WHERE bridge_key = '') AS twin_card_only,
         (SELECT COUNT(*) FROM shares) AS share_taps,
+        (SELECT COUNT(*) FROM profiles WHERE flagged > 0) AS flagged,
         (SELECT COUNT(*) FROM shares a JOIN shares b ON a.from_id = b.to_id AND a.to_id = b.from_id AND a.from_id < a.to_id) AS contacts_swapped,
         (SELECT n FROM rate WHERE k = ?4) AS gemini_today`).bind(now - 600_000, now - HOUR, dayStart, `gemini:${day}`),
     env.DB.prepare('SELECT CAST(created_at / 3600000 AS INTEGER) AS h, COUNT(*) AS n FROM profiles WHERE created_at > ?1 GROUP BY h ORDER BY h').bind(now - 24 * HOUR),
@@ -147,6 +148,7 @@ const SCRIPT = `(() => {
       tile(fmt(d.contacts_swapped), 'pairs who swapped contacts'),
       tile(fmt(d.share_taps), '"share my contact" taps'),
       tile(fmt(d.twin_card_only), 'signed up with twin card only'),
+      tile(fmt(d.flagged), 'flagged for repeated edits', d.flagged > 0),
       tile(fmt(d.same_artist_pairs), 'same-artist pairs (mostly repeats)'),
       tile(fmt(d.gemini_today) + ' / ' + fmt(d.gemini_cap), 'paid reader images today', d.gemini_cap && d.gemini_today > d.gemini_cap * 0.8),
     );

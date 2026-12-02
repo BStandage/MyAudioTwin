@@ -739,6 +739,9 @@
       results.append(
         el('h2', 'coral', 'Not yet.'),
         el('p', 'lede', "Your twin hasn't signed up yet. Check back later to see if they've been found."),
+        ...(saved.data.twin_age === null || !saved.data.twin_sign
+          ? [el('p', 'hint warn', "We can only confirm a twin when both of you add the age and star sign from your My Audio Twin card. Tap 'Edit my card' below to add yours.")]
+          : []),
         el('p', 'callout', 'You are saved on this device. Open myaudiotwin.app again any time and this page will show your twin the moment they join.'),
         el('p', 'section-label', 'Help them find you'),
         el('p', 'hint', 'Post this card. When your twin sees it, they can prove it here.'),
@@ -746,7 +749,7 @@
       );
     }
     if (unverified) {
-      results.append(el('p', 'hint warn', `${unverified} ${unverified === 1 ? 'person has' : 'people have'} entered your card but couldn't prove it, so we haven't shown them to you. If you were expecting your twin, ask them to double-check their details.`));
+      results.append(el('p', 'hint warn', "Someone entered a card close to yours, but some details don't line up. Double-check yours against your screenshot."));
     }
     results.append(
       el('p', 'hint', 'Your real twin only ever shows up on this page. Anyone who just DMs you is unverified.'),
