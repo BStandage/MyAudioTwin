@@ -4,7 +4,7 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
   <title>MyAudioTwin | Find your audio twin.</title>
-  <meta name="description" content="Someone out there has your exact ears. Upload your twin cards and we'll find the person on the other side of them.">
+  <meta name="description" content="Someone out there has your exact ears. Upload your twin card and we'll find the person on the other side of them.">
   <meta name="theme-color" content="#0b0c0a">
   <link rel="canonical" href="https://myaudiotwin.app/">
   <meta property="og:type" content="website">
@@ -65,25 +65,27 @@
           <h1>Someone out there has your exact ears.</h1>
           <p class="lede">You got a twin card. So did they. Drop yours in and we'll introduce you.</p>
           <button type="button" class="cta" id="start">Let's find them</button>
-          <p class="fine">Two screenshots, about a minute. No login.</p>
+          <p class="fine">One screenshot, about a minute. No login.</p>
         </div>
         <div class="ticker" id="ticker" hidden><div class="ticker-track"></div></div>
       </section>
 
-      <!-- page 1: both cards -->
+      <!-- page 1: the twin card, plus the connected screen for people who got one -->
       <section class="step" data-step="cards" hidden>
         <div class="step-body">
-          <h2>Drop in your two twin cards.</h2>
+          <h2>Drop in your twin card.</h2>
           <div class="upload-row">
             <label class="upload">
               <input type="file" id="shots" accept="image/*" multiple>
-              <span>Upload my screenshots</span>
+              <span>Upload a screenshot</span>
             </label>
-            <p class="hint" id="shots-status" role="status">Your "How we're connected" and "My Audio Twin" shares. We read them to fill this in and never keep the images. Or just type it in below. Not every card shows everything, and that's fine.</p>
+            <p class="hint" id="shots-status" role="status">Your "My Audio Twin" share. Got a "How we're connected" screen too? Add it, it helps. We read them to fill this in and never keep the images. Or just type it in below.</p>
           </div>
 
           <fieldset class="group">
             <legend class="eyebrow">Copy from your 'How we're connected' screen</legend>
+            <button type="button" class="skip-all" id="skip-connected">Didn't get this screen? Skip</button>
+            <div class="group-body" id="connected-fields">
             <label>Bridge artist one
               <input name="bridge_artist_a" data-skip maxlength="80" enterkeyhint="next" placeholder="First artist on the card">
             </label>
@@ -114,8 +116,8 @@
                 </select>
               </label>
             </div>
-            <p class="hint">Each card shows a different mix of these. Fill in what yours has.</p>
-
+            <p class="hint">Not everyone gets this screen, and each one shows a different mix of these. Fill in what yours has.</p>
+            </div>
           </fieldset>
 
           <fieldset class="group">

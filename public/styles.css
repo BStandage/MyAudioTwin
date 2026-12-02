@@ -304,3 +304,14 @@ button { font: inherit; cursor: pointer; }
   .ticker { overflow-x: auto; -webkit-mask-image: none; mask-image: none; }
   .ticker-track { animation: none; }
 }
+
+/* Whole "How we're connected" section can be skipped: not everyone gets that screen. */
+.group-body { display: flex; flex-direction: column; gap: 0.95rem; min-width: 0; }
+.group-body[hidden] { display: none; }
+.skip-all {
+  align-self: flex-start; padding: 0.7rem 1.1rem; border-radius: 999px; cursor: pointer;
+  background: rgba(155, 168, 255, 0.12); border: 1.5px solid var(--peri); color: var(--text, #fff);
+  font: 700 0.95rem/1.2 var(--body);
+}
+.skip-all:hover { background: rgba(155, 168, 255, 0.22); }
+.skip-all.on { background: none; border-style: dashed; border-color: var(--lime); color: var(--lime); }

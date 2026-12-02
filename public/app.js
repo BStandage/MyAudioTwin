@@ -66,7 +66,25 @@
     wrap.classList.toggle('skipped', skipped);
     wrap.querySelector('.skip').textContent = skipped ? 'Not on my card. Undo' : SKIP_LABEL;
   }
+  // The whole connected screen: some people never get one. The twin card alone is enough.
+  const SKIP_ALL_LABEL = "Didn't get this screen? Skip";
+  function setConnectedSkipped(skipped) {
+    const box = $('#connected-fields');
+    const btn = $('#skip-connected');
+    box.hidden = skipped;
+    btn.classList.toggle('on', skipped);
+    btn.setAttribute('aria-pressed', String(skipped));
+    btn.textContent = skipped ? "Skipped. I do have this screen" : SKIP_ALL_LABEL;
+    for (const input of box.querySelectorAll('[data-skip]')) setSkipped(input, skipped);
+    if (skipped) showError('');
+  }
+
   function setUpSkips() {
+    $('#skip-connected').addEventListener('click', () => {
+      const skip = !$('#connected-fields').hidden;
+      setConnectedSkipped(skip);
+      if (skip) track('connected_skipped');
+    });
     for (const input of form.querySelectorAll('[data-skip]')) {
       const label = input.closest('label');
       const wrap = el('div', 'field');
@@ -121,6 +139,7 @@
     return data;
   }
   function fillForm(data) {
+    setConnectedSkipped(false);
     for (const input of form.querySelectorAll('[data-skip]')) setSkipped(input, false);
     for (const k of FIELDS) form.elements[k].value = data?.[k] ?? '';
     form.elements.consent.checked = !!data;
@@ -203,7 +222,7 @@
   // Fallback: read them on this device with tesseract.js when the server reader is unavailable.
   const TESSERACT = 'https://cdn.jsdelivr.net/npm/tesseract.js@5.1.1/dist/tesseract.min.js';
   const SIGNS = ['Aries', 'Taurus', 'Gemini', 'Cancer', 'Leo', 'Virgo', 'Libra', 'Scorpio', 'Sagittarius', 'Capricorn', 'Aquarius', 'Pisces'];
-  const CARD_REQUIRED = ['bridge_artist_a', 'bridge_artist_b', 'connected_song', 'connected_song_plays', 'twin_age', 'twin_sign'];
+  const CARD_REQUIRED = ['twin_city', 'twin_age', 'twin_sign'];
 
   function loadScript(src) {
     return new Promise((resolve, reject) => {
@@ -317,15 +336,17 @@
 
   async function readShots(files, status) {
     status.classList.remove('ok');
-    status.textContent = 'Reading your screenshots…';
+    status.textContent = 'Reading…';
     let found;
     try {
       found = await readOnServer(files);
     } catch {
       try { found = await readOnDevice(files); }
-      catch { status.textContent = "Couldn't read screenshots right now. Type it in below."; return; }
+      catch { status.textContent = "Couldn't read that right now. Type it in below."; return; }
     }
     const keys = Object.keys(found).filter((k) => form.elements[k] && found[k] !== null && found[k] !== '');
+    // A connected screen turned up after all: open that section again before filling it.
+    if ($('#connected-fields').hidden && keys.some((k) => $('#connected-fields').contains(form.elements[k]))) setConnectedSkipped(false);
     for (const k of keys) { setSkipped(form.elements[k], false); form.elements[k].value = found[k]; }
     if (!keys.length) {
       status.textContent = "Couldn't find a twin card in that. Type it in below.";
@@ -455,8 +476,11 @@
     ctx.fillText('LOOKING FOR MY AUDIO TWIN', cx, 250);
     if ('letterSpacing' in ctx) ctx.letterSpacing = '0px';
     ctx.fillStyle = C.lime;
-    fitFont(ctx, "How we're connected", 800, 74, DISPLAY, 940);
-    ctx.fillText("How we're connected", cx, 350);
+    const anyConnected = !!((d.bridge_artist_a && d.bridge_artist_b) || d.connected_song || d.shared_genre
+      || Number.isInteger(d.shared_artist_count) || Number.isInteger(d.shared_listening_age_decade));
+    const heading = anyConnected ? "How we're connected" : 'Are you my twin?';
+    fitFont(ctx, heading, 800, 74, DISPLAY, 940);
+    ctx.fillText(heading, cx, 350);
 
     // Two overlapping rings: me, and whoever you are.
     const y = 760, r = 215, x1 = cx - 150, x2 = cx + 150;
@@ -501,6 +525,9 @@
     }
     if (line2.length) ty = richText(ctx, line2, cx, ty, 900, 46, C.lime) + 28;
     if (d.twin_city) ty = richText(ctx, [['You are somewhere near '], [d.twin_city, true], ['.']], cx, ty, 900, 46, C.lime) + 28;
+    if (!anyConnected && (Number.isInteger(d.twin_age) || d.twin_sign)) {
+      ty = richText(ctx, [['My card says your age is '], ['000', true, true], [' and your star sign is '], ['000000', true, true], ['.']], cx, ty, 900, 46, C.lime) + 28;
+    }
     const hidden = (hasCount ? 1 : 0) + (hasPlays ? 1 : 0);
     const tease = hidden === 2 ? 'Only my real twin knows the two hidden numbers.' : hidden === 1 ? 'Only my real twin knows the hidden number.' : 'Only my real twin can prove it.';
     ty = richText(ctx, [[tease]], cx, ty - 4, 900, 38, C.peri) + 36;
@@ -533,7 +560,9 @@
     return canvas;
   }
 
-  const shareText = () => `Looking for my audio twin. If you got this same "How we're connected" card, prove it here: ${location.origin}`;
+  const shareText = () => (saved?.data?.bridge_artist_a && saved?.data?.bridge_artist_b
+    ? `Looking for my audio twin. If you got this same "How we're connected" card, prove it here: ${location.origin}`
+    : `Looking for my audio twin. If this sounds like you, prove it here: ${location.origin}`);
   const toFile = (canvas) => new Promise((resolve) =>
     canvas.toBlob((blob) => resolve(new File([blob], 'my-audio-twin.png', { type: 'image/png' })), 'image/png'));
 
@@ -568,7 +597,9 @@
     const canvas = await drawCard(saved.data);
     canvas.className = 'poster';
     canvas.setAttribute('role', 'img');
-    canvas.setAttribute('aria-label', `Share card: bridge artists ${saved.data.bridge_artist_a} and ${saved.data.bridge_artist_b}, connected by ${saved.data.connected_song}`);
+    canvas.setAttribute('aria-label', saved.data.bridge_artist_a && saved.data.bridge_artist_b
+      ? `Share card: bridge artists ${saved.data.bridge_artist_a} and ${saved.data.bridge_artist_b}`
+      : 'Share card: looking for my audio twin');
     const row = el('div', 'row mid');
     const shareBtn = button('Share my card', 'cta', () => shareCard(canvas, shareBtn));
     row.append(shareBtn, button('Save image', 'ghost', () => saveCard(canvas)));

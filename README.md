@@ -28,7 +28,8 @@ Cloudflare dashboard; the share card prints whatever host the site is served fro
 
 Each person gives:
 
-1. **Their "How we're connected" card.** Identical for both twins. It is modular: each card shows a random
+1. **Their "How we're connected" card, if they got one.** Not everyone does, so the whole section has a
+   "Didn't get this screen? Skip" button and the twin card alone is enough. Identical for both twins. It is modular: each card shows a random
    subset of bridge artists, shared genre, a shared song with play count, a shared listening-age decade, and a
    shared-artist count.
 2. **Their "My Audio Twin" card.** It describes the *other* person (location, age, star sign).
@@ -43,7 +44,7 @@ It is stored as `shared_listening_age_decade` and is never compared with, or rea
 
 ### Reading screenshots
 
-Screenshots of the two cards can be uploaded instead of typed. The form they fill is the confirm screen:
+A screenshot of the twin card (and of the connected card, if there is one) can be uploaded instead of typed. The form they fill is the confirm screen:
 every field stays editable, and anything not read is simply left blank.
 
 - **Server reader (first choice):** the browser downscales each screenshot and posts it to
