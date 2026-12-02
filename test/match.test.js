@@ -174,7 +174,11 @@ test('twin-card-only profiles match on facts in both directions', () => {
   // one wrong detail, or no city in common, and it could be any of thousands of strangers
   assert.equal(matched(a, { ...b, my_sign: 'Taurus' }), false);
   assert.equal(matched(profile({ ...blank, ...ANA, my_city: 'Orlando' }), { ...b, my_city: 'Perth' }), false);
-  assert.equal(matched(profile({ ...blank, ...ANA, my_city: 'Orlando' }), b), true); // one city is enough
+  // Seen live: ages and signs agreed both ways and one card named the right city, but the other
+  // card placed its twin on a different continent. That is a coincidence, not a twin.
+  assert.equal(matched(profile({ ...blank, ...ANA, my_city: 'Orlando' }), b), false);
+  // one person left their own city blank: the single city that can be checked is enough
+  assert.equal(matched(profile({ ...blank, ...ANA, my_city: '' }), b), true);
   // without a shared card detail, three coincidental facts one way are not enough
   const stranger = profile({ ...blank, my_age: 24, my_sign: 'Aries', my_city: 'Sydney' });
   assert.equal(matched(a, stranger), false);

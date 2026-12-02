@@ -85,7 +85,8 @@ Two people are shown to each other when all of these hold:
   at least half agree. A different city is ignored rather than counted as a miss (the card names a nearby
   metro area, people type their own town), so city can only add points
 - with no matching bridge artists or song (twin-card-only profiles), each card gets the other person's age and
-  star sign right, and at least one card names the other person's city
+  star sign right, at least one card names the other person's city, and neither card names a different city
+  from the one the other person gave
 
 People who share a card's public part but fail these are counted ("1 person entered your card but couldn't
 prove it") and never shown. A match shows the other person's display name, the confidence, and whether their
