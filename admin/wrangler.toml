@@ -1,0 +1,13 @@
+name = "myaudiotwin-admin"
+main = "worker.js"
+compatibility_date = "2025-09-01"
+routes = [{ pattern = "admin.myaudiotwin.app", custom_domain = true }]
+
+# Private numbers page. Needs a secret: npx wrangler secret put ADMIN_KEY -c admin/wrangler.toml
+[vars]
+GEMINI_DAILY_CAP = "15000"
+
+[[d1_databases]]
+binding = "DB"
+database_name = "myaudiotwin"
+database_id = "2982d330-bc3b-496e-86c9-4b1154037fbd"

@@ -106,28 +106,41 @@ test('needs 3 overlapping fields', () => {
 });
 
 test('one person typed only bridge artists, the other has a full card', () => {
-  // Overlap: bridge + Bo's two facts about Ana.
-  const a = profile({ song: '', plays: null, count: null, my_age: 31, my_sign: 'Leo' });
+  // Bo's card gets Ana's age, sign and city right: two pieces of hard evidence on top of the artists.
+  const a = profile({ song: '', plays: null, count: null, my_age: 31, my_sign: 'Leo', my_city: 'Tampa' });
   const c = compare(a, bo());
-  assert.equal(c.overlap, 3);
+  assert.equal(c.overlap, 4);
+  assert.equal(c.confidence, 100);
+  assert.equal(c.strong, 2);
+  assert.equal(isMatch(c), true);
+  // Age and sign alone, on top of popular artists, happen by chance among thousands of people.
+  assert.equal(matched(profile({ song: '', plays: null, count: null, my_age: 31, my_sign: 'Leo' }), bo()), false);
+});
+
+test('age may be off by one, but a wrong age or star sign rules the pair out', () => {
+  assert.equal(matched(ana(), bo({ my_age: 25 })), true);
+  assert.equal(matched(ana(), bo({ my_age: 27 })), false);
+  assert.equal(matched(ana(), bo({ my_sign: 'Taurus' })), false);
+});
+
+test('same popular artists, same age, one lucky star sign is not a twin', () => {
+  // Seen live: two 23-year-olds with the same bridge artists. One card had the other's sign right,
+  // the other card did not, and neither card named the other's city.
+  const x = profile({ song: '', plays: null, count: null, twin_age: 23, twin_sign: 'Virgo', twin_city: 'Asuncion, Paraguay', my_age: 23, my_sign: 'Libra', my_city: 'Athens' });
+  const y = profile({ song: '', plays: null, count: null, twin_age: 24, twin_sign: 'Libra', twin_city: 'Hamilton, New Zealand', my_age: 23, my_sign: 'Capricorn', my_city: 'Florence' });
+  const c = compare(x, y);
+  assert.equal(c.confidence >= 70, true); // the percentage alone would have let them through
+  assert.equal(c.personalMisses, 1);
+  assert.equal(isMatch(c), false);
+});
+
+test('a different city is ignored when the rest of the card is solid', () => {
+  // Same artists, song and hidden numbers, ages and signs right both ways, but each typed a town
+  // the other's card did not name.
+  const c = compare(ana({ my_city: 'St. Petersburg' }), bo({ my_city: 'Parramatta' }));
+  assert.deepEqual(c.facts, [2, 2]); // age and sign each way; the cities are not counted at all
   assert.equal(c.confidence, 100);
   assert.equal(isMatch(c), true);
-});
-
-test('age may be off by one; a wrong fact lowers confidence instead of blocking', () => {
-  const c = compare(ana(), bo({ my_age: 25, my_sign: 'Taurus' }));
-  assert.equal(c.confidence < 100, true);
-  assert.equal(isMatch(c), true);
-});
-
-test('a different city is ignored, never held against real twins', () => {
-  // Seen live: same card, exact ages both ways, but each typed a town the other's card did not name,
-  // and one star sign was off.
-  const c = compare(ana({ my_city: 'St. Petersburg' }), bo({ my_city: 'Parramatta', my_sign: 'Taurus' }));
-  assert.deepEqual(c.facts, [2, 2]); // age and sign each way; the cities are not counted at all
-  assert.deepEqual(c.factHits, [1, 2]);
-  assert.equal(isMatch(c), true);
-  assert.equal(compare(ana(), bo({ my_city: 'Melbourne' })).confidence, 100);
 });
 
 test('copying the public share card is not enough', () => {

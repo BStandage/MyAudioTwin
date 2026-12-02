@@ -74,19 +74,21 @@ count against. Confidence is points earned / points possible over those shared f
 | Listening-age decade | 10 | yes |
 | Each twin-card fact vs. the other person's own answer (age within one, star sign, city), both directions | 25 each | age and sign: no. city: yes |
 
-Two people are shown to each other when all of these hold:
+Two people are shown to each other only when it is certain. With thousands of sign-ups, popular bridge
+artists, ages bunched in the early twenties and twelve star signs collide by chance all the time, so all of
+these must hold:
 
 - confidence is at least 70%, across at least 3 shared fields
 - at least 2 matching details that are **not** on the public share card (play count, artist count, age, star
   sign), so copying someone's post is never enough
 - if both gave bridge artists, they are the same pair
 - they do not hold the identical twin card (that is one person who signed up twice)
-- a filled-in twin card must not plainly describe someone else: where 2+ facts were compared in a direction,
-  at least half agree. A different city is ignored rather than counted as a miss (the card names a nearby
-  metro area, people type their own town), so city can only add points
-- with no matching bridge artists or song (twin-card-only profiles), each card gets the other person's age and
-  star sign right, at least one card names the other person's city, and neither card names a different city
-  from the one the other person gave
+- no wrong age or star sign anywhere (age may be off by one)
+- with matching bridge artists or song: at least 2 pieces of hard evidence, counting the hidden play count,
+  the hidden artist count, each card that gets both age and sign right, and each city that agrees. A
+  different city is ignored here (the card names a nearby metro area, people type their own town)
+- without them (twin-card-only profiles): each card gets the other person's age and star sign right, at
+  least one card names the other person's city, and neither names a different one
 
 People who share a card's public part but fail these are counted ("1 person entered your card but couldn't
 prove it") and never shown. A match shows the other person's display name, the confidence, and whether their
