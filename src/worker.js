@@ -324,25 +324,21 @@ async function clientParseLog(request, env) {
 
 // ---------- matching ----------
 async function findMatches(env, me) {
-  // Candidates come from two directions: people holding the same connected card, and people
-  // the twin-card facts point at (for profiles that have no connected card to go on).
-  const anchors = [];
-  const anchorArgs = [];
-  if (me.bridge_key) { anchors.push('bridge_key = ?'); anchorArgs.push(me.bridge_key); }
-  if (me.song_key) { anchors.push('song_key = ?'); anchorArgs.push(me.song_key); }
-
-  const facts = ['(twin_sign = ? AND (twin_age IS NULL OR twin_age BETWEEN ? AND ?))']; // their card describes me
-  const factArgs = [me.my_sign, me.my_age - 1, me.my_age + 1];
-  if (me.twin_sign) {
-    if (Number.isInteger(me.twin_age)) { facts.push('(my_sign = ? AND my_age BETWEEN ? AND ?)'); factArgs.push(me.twin_sign, me.twin_age - 1, me.twin_age + 1); }
-    else { facts.push('my_sign = ?'); factArgs.push(me.twin_sign); }
-  }
-
-  const query = (where, args, limit) =>
-    env.DB.prepare(`SELECT * FROM profiles WHERE id != ? AND (${where.join(' OR ')}) ORDER BY updated_at DESC LIMIT ${limit}`).bind(me.id, ...args).all();
+  // Database reads are metered, so candidates are fetched through indexes only, never by scanning.
+  // 1. People holding the same bridge artists (index on bridge_key): matches and near misses.
+  // 2. A match needs BOTH twin cards to describe the other person, so the only other possible
+  //    twins are people whose card names my sign and age AND who are the sign and age my card
+  //    names (index on twin_sign, twin_age). Without my own twin card there is nothing to look up.
+  const byCardQuery = me.bridge_key
+    ? env.DB.prepare('SELECT * FROM profiles WHERE bridge_key = ? AND id != ? LIMIT 40').bind(me.bridge_key, me.id).all()
+    : { results: [] };
+  const byFactsQuery = me.twin_sign && Number.isInteger(me.twin_age)
+    ? env.DB.prepare('SELECT * FROM profiles WHERE twin_sign = ? AND twin_age BETWEEN ? AND ? AND my_sign = ? AND my_age BETWEEN ? AND ? AND id != ? LIMIT 60')
+      .bind(me.my_sign, me.my_age - 1, me.my_age + 1, me.twin_sign, me.twin_age - 1, me.twin_age + 1, me.id).all()
+    : { results: [] };
   const [byCard, byFacts, shares] = await Promise.all([
-    anchors.length ? query(anchors, anchorArgs, 200) : { results: [] },
-    query(facts, factArgs, 300),
+    byCardQuery,
+    byFactsQuery,
     env.DB.prepare('SELECT from_id, to_id FROM shares WHERE from_id = ? OR to_id = ?').bind(me.id, me.id).all(),
   ]);
   const cands = new Map([...byCard.results, ...byFacts.results].map((p) => [p.id, p]));
@@ -378,7 +374,8 @@ async function findMatches(env, me) {
 // Lines for the ticker on the front page. Everything here is a count over several people:
 // nobody's own age, sign or city is ever sent, and a group has to have WAITING_MIN people in it.
 const WAITING_MIN = 3;
-const WAITING_TTL = 300; // seconds; cached at the edge so the page costs no database reads
+const WAITING_TTL = 600; // seconds each edge location keeps its copy
+const WAITING_REFRESH = 30 * 60_000; // the totals themselves are recomputed at most this often, for everyone
 
 const CLEAN = /^[\p{L}\p{M}\p{N} .'&!+\-]{2,28}$/u;
 const titled = (s) => (s === s.toLowerCase() ? s.replace(/(^|[\s-])(\p{L})/gu, (m, a, b) => a + b.toUpperCase()) : s);
@@ -434,11 +431,32 @@ async function waiting(env) {
   return { total: results.length, waiting: alone.length, lines };
 }
 
+// Counting means reading every profile, and database reads are metered. So the result is stored
+// as one row that every visitor shares; reading it costs a single row.
+// The snapshots table is created by migration 0005; this covers a deploy that lands before it.
+const ensureSnapshots = (env) => env.DB.prepare('CREATE TABLE IF NOT EXISTS snapshots (k TEXT PRIMARY KEY, v TEXT NOT NULL, expires INTEGER NOT NULL)').run();
+async function waitingSnapshot(env) {
+  const now = Date.now();
+  const read = () => env.DB.prepare("SELECT v, expires FROM snapshots WHERE k = 'waiting'").first();
+  const row = await read().catch(async (err) => { if (!/no such table/i.test(String(err?.message))) throw err; await ensureSnapshots(env); return null; });
+  if (row && row.expires > now) return row.v;
+  // Claim the refresh first so a burst of visitors does not all recount at once.
+  if (row) await env.DB.prepare("UPDATE snapshots SET expires = ? WHERE k = 'waiting'").bind(now + 120_000).run();
+  const v = JSON.stringify(await waiting(env));
+  await env.DB.prepare("INSERT INTO snapshots (k, v, expires) VALUES ('waiting', ?1, ?2) ON CONFLICT(k) DO UPDATE SET v = ?1, expires = ?2").bind(v, now + WAITING_REFRESH).run();
+  return v;
+}
+
 async function waitingCached(request, env, ctx) {
   const key = new Request(new URL('/api/waiting', request.url).toString());
   const hit = await caches.default.match(key);
   if (hit) return hit;
-  const res = new Response(JSON.stringify(await waiting(env)), {
+  let body;
+  try { body = await waitingSnapshot(env); } catch (err) {
+    console.error('waiting snapshot failed:', err?.message || err);
+    return json(503, { error: 'Not available right now.' }); // the page simply shows no ticker
+  }
+  const res = new Response(body, {
     headers: {
       'Content-Type': 'application/json; charset=utf-8',
       'Cache-Control': `public, max-age=${WAITING_TTL}`,
@@ -529,6 +547,10 @@ export default {
       return await api(request, env, pathname, ctx);
     } catch (err) {
       if (!err.status) console.error(err);
+      // The free database allowance for the day is used up: say something a person can act on.
+      if (/row read limit|free tier daily/i.test(String(err?.message))) {
+        return json(503, { error: "We're over capacity right now. Anything you already saved is safe. Please try again in a little while." });
+      }
       return json(err.status || 500, { error: err.status ? 'Bad request.' : 'Something broke on our end.' });
     }
   },
