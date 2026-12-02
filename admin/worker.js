@@ -15,13 +15,13 @@ async function allowed(request, env) {
   return (await sha256(given)) === (await sha256(env.ADMIN_KEY)); // compare hashes, not raw strings
 }
 
-const STATS_TTL = 10 * 60_000;
+const STATS_TTL = 60_000;
 // The snapshots table is created by migration 0005; this covers a deploy that lands before it.
 const ensureSnapshots = (env) => env.DB.prepare('CREATE TABLE IF NOT EXISTS snapshots (k TEXT PRIMARY KEY, v TEXT NOT NULL, expires INTEGER NOT NULL)').run();
 
 
 // Database reads are metered, so the numbers are worked out from ONE pass over the profiles and
-// kept for ten minutes. Opening or refreshing the page in between reads a single stored row.
+// kept for a minute. Opening or refreshing the page in between reads a single stored row.
 async function stats(env) {
   const now = Date.now();
   const saved = await env.DB.prepare("SELECT v, expires FROM snapshots WHERE k = 'admin'").first()
@@ -126,7 +126,7 @@ const PAGE = `<!doctype html>
     <div class="panel"><h2>Sign-ups per 10 minutes, last 3 hours</h2><div class="bars lime" id="ten"></div><div class="axis" id="ten-axis"></div></div>
     <div class="panel"><h2>Sign-ups per hour, last 24 hours (your local time)</h2><div class="bars" id="hours"></div><div class="axis" id="hours-axis"></div></div>
     <div class="panel"><h2>Screenshot reader, last hour</h2><div id="reader" class="muted"></div></div>
-    <p class="muted">Counts only. No names, contacts, ages or cities are sent to this page. Numbers are recounted every 10 minutes.</p>
+    <p class="muted">Counts only. No names, contacts, ages or cities are sent to this page. Numbers are recounted every minute.</p>
   </section>
 </main><script src="/admin.js"></script></body></html>`;
 
@@ -178,7 +178,7 @@ const SCRIPT = `(() => {
     clearInterval(timer); key = ''; localStorage.removeItem('mat.admin');
     $('#gate').hidden = false; $('#board').hidden = true; $('#out').hidden = true; $('#bad').hidden = !bad; $('#updated').textContent = '';
   }
-  function start() { load(); clearInterval(timer); timer = setInterval(load, 300000); }
+  function start() { load(); clearInterval(timer); timer = setInterval(load, 60000); }
   $('#login').addEventListener('submit', (e) => { e.preventDefault(); key = $('#key').value.trim(); localStorage.setItem('mat.admin', key); $('#key').value = ''; start(); });
   $('#out').addEventListener('click', () => lock(false));
   if (key) start();
