@@ -1,0 +1,567 @@
+(() => {
+  'use strict';
+
+  const STORE = 'myaudiotwin.v2';
+  const FORM_STEPS = ['cards', 'you'];
+  const ORDER = ['intro', ...FORM_STEPS, 'results'];
+  const FIELDS = [
+    'bridge_artist_a', 'bridge_artist_b', 'connected_song', 'shared_artist_count', 'connected_song_plays',
+    'twin_city', 'twin_age', 'twin_sign', 'my_age', 'my_sign', 'my_city', 'display_name', 'contact',
+  ];
+  const NUMERIC = new Set(['shared_artist_count', 'connected_song_plays', 'twin_age', 'my_age']);
+
+  // Anonymous funnel events for Tag Manager. Event names only: no personal data.
+  const track = (event) => { (window.dataLayer = window.dataLayer || []).push({ event }); };
+
+  const $ = (s) => document.querySelector(s);
+  const form = $('#story');
+  const nav = $('#nav');
+  const nextBtn = $('#next');
+  const progress = $('#progress');
+  const errorBox = $('#error');
+  const results = $('#results');
+  const steps = Object.fromEntries([...document.querySelectorAll('.step')].map((s) => [s.dataset.step, s]));
+
+  let current = 'intro';
+  let saved = load(); // { id, token, data } — the token is this browser's key to the profile
+
+  function load() {
+    try { return JSON.parse(localStorage.getItem(STORE)) || null; } catch { return null; }
+  }
+  function persist() {
+    try {
+      if (saved) localStorage.setItem(STORE, JSON.stringify(saved));
+      else localStorage.removeItem(STORE);
+    } catch { /* private mode: carry on without persistence */ }
+  }
+
+  function el(tag, cls, text) {
+    const n = document.createElement(tag);
+    if (cls) n.className = cls;
+    if (text !== undefined) n.textContent = text;
+    return n;
+  }
+  function halo(text, cls) {
+    const h = el('span', `halo ${cls || ''}`.trim());
+    h.append(el('span', '', text));
+    return h;
+  }
+  function button(label, cls, onClick) {
+    const b = el('button', cls, label);
+    b.type = 'button';
+    b.addEventListener('click', onClick);
+    return b;
+  }
+  const initials = (name) =>
+    [...String(name).trim()].filter((c) => /[\p{L}\p{N}]/u.test(c)).slice(0, 1).join('').toUpperCase() || '?';
+
+  function showError(msg) {
+    errorBox.textContent = msg || '';
+    errorBox.hidden = !msg;
+  }
+
+  function show(name) {
+    current = name;
+    showError('');
+    for (const [k, s] of Object.entries(steps)) s.hidden = k !== name;
+    const i = FORM_STEPS.indexOf(name);
+    const inForm = i !== -1;
+    nav.hidden = !inForm;
+    progress.hidden = !inForm;
+    progress.setAttribute('aria-valuenow', String(Math.max(0, i + 1)));
+    [...progress.children].forEach((seg, n) => seg.classList.toggle('done', inForm && n <= i));
+    nextBtn.setAttribute('aria-label', name === 'you' ? 'Find my twin' : 'Next');
+    window.scrollTo(0, 0);
+  }
+
+  function validStep(name) {
+    for (const input of steps[name].querySelectorAll('input:not([type="file"]), select')) {
+      if (input.type !== 'checkbox' && input.tagName === 'INPUT') input.value = input.value.trim();
+      if (!input.checkValidity()) { input.reportValidity(); return false; }
+    }
+    return true;
+  }
+
+  function readForm() {
+    const fd = new FormData(form);
+    const data = {};
+    for (const k of FIELDS) {
+      const v = String(fd.get(k) ?? '').trim();
+      data[k] = NUMERIC.has(k) ? (v === '' ? null : Number(v)) : v;
+    }
+    return data;
+  }
+  function fillForm(data) {
+    for (const k of FIELDS) form.elements[k].value = data?.[k] ?? '';
+    form.elements.consent.checked = !!data;
+  }
+
+  async function api(method, path, body) {
+    const res = await fetch(path, {
+      method,
+      headers: {
+        ...(body ? { 'Content-Type': 'application/json' } : {}),
+        ...(saved?.token ? { Authorization: `Bearer ${saved.token}` } : {}),
+      },
+      body: body ? JSON.stringify(body) : undefined,
+    });
+    const data = await res.json().catch(() => ({}));
+    if (!res.ok) throw Object.assign(new Error(data.error || 'Something went wrong. Try again.'), { status: res.status });
+    return data;
+  }
+
+  async function submit() {
+    const data = readForm();
+    nextBtn.disabled = true;
+    try {
+      if (saved?.id) {
+        try {
+          await api('PUT', `/api/profiles/${saved.id}`, data);
+          saved.data = data;
+        } catch (err) {
+          if (err.status !== 401) throw err;
+          saved = null; // profile vanished server-side: start fresh
+        }
+      }
+      if (!saved) {
+        const created = await api('POST', '/api/profiles', data);
+        saved = { id: created.id, token: created.token, data };
+      }
+      persist();
+      track('profile_saved');
+      show('results');
+      await loadMatches();
+    } catch (err) {
+      showError(err.message);
+    } finally {
+      nextBtn.disabled = false;
+    }
+  }
+
+  // ---------- screenshot reader (runs on the device; images are never uploaded) ----------
+  const TESSERACT = 'https://cdn.jsdelivr.net/npm/tesseract.js@5.1.1/dist/tesseract.min.js';
+  const SIGNS = ['Aries', 'Taurus', 'Gemini', 'Cancer', 'Leo', 'Virgo', 'Libra', 'Scorpio', 'Sagittarius', 'Capricorn', 'Aquarius', 'Pisces'];
+  const MONTH = '(?:Jan|Feb|Mar|Apr|May|Jun|Jul|Aug|Sep|Oct|Nov|Dec)[a-z]*';
+
+  function loadScript(src) {
+    return new Promise((resolve, reject) => {
+      if (window.Tesseract) return resolve();
+      const s = document.createElement('script');
+      s.src = src;
+      s.onload = resolve;
+      s.onerror = () => reject(new Error('reader failed to load'));
+      document.head.append(s);
+    });
+  }
+
+  // Light text on a dark, grainy card -> clean black text on white, which OCR reads far better.
+  async function prepImage(file) {
+    const bmp = await createImageBitmap(file);
+    const scale = Math.min(2.5, Math.max(1, 1700 / bmp.width));
+    const canvas = document.createElement('canvas');
+    canvas.width = Math.round(bmp.width * scale);
+    canvas.height = Math.round(bmp.height * scale);
+    const ctx = canvas.getContext('2d', { willReadFrequently: true });
+    ctx.imageSmoothingQuality = 'high';
+    ctx.drawImage(bmp, 0, 0, canvas.width, canvas.height);
+    const img = ctx.getImageData(0, 0, canvas.width, canvas.height);
+    const d = img.data;
+    for (let i = 0; i < d.length; i += 4) {
+      const v = Math.max(d[i], d[i + 1], d[i + 2]) > 150 ? 0 : 255;
+      d[i] = d[i + 1] = d[i + 2] = v;
+      d[i + 3] = 255;
+    }
+    ctx.putImageData(img, 0, 0);
+    return canvas;
+  }
+
+  // Pull whatever we can recognise out of the OCR text of either card.
+  function parseShot(raw) {
+    const out = {};
+    const lines = raw.split(/\n/).map((s) => s.replace(/[|_~`*]/g, ' ').replace(/[‘’]/g, "'").replace(/\s+/g, ' ').trim()).filter(Boolean);
+    const flat = lines.join(' ');
+    const tidy = (s) => s.replace(/^[^\p{L}\p{N}(]+|[^\p{L}\p{N}?!.)]+$/gu, '').trim();
+    let m;
+
+    // "How we're connected"
+    if ((m = /jump from (.+?) to (.+?) without/i.exec(flat))) {
+      out.bridge_artist_a = tidy(m[1]);
+      out.bridge_artist_b = tidy(m[2]);
+    }
+    if ((m = /(\d+) of our top artists/i.exec(flat))) out.shared_artist_count = m[1];
+    if ((m = /each played (.+?) by .+? more than (\d+)/i.exec(flat)) || (m = /each played (.+?) more than (\d+)/i.exec(flat))) {
+      out.connected_song = tidy(m[1]);
+      out.connected_song_plays = m[2];
+    }
+
+    // "My Audio Twin"
+    const at = lines.findIndex((l) => /located close/i.test(l));
+    if (at !== -1) {
+      const city = tidy(lines[at].replace(/.*located close to:?/i, '')) || tidy(lines[at + 1] || '');
+      if (city) out.twin_city = city;
+      const sign = SIGNS.find((s) => new RegExp(`\\b${s}\\b`, 'i').test(flat));
+      if (sign) out.twin_sign = sign;
+      if ((m = new RegExp(`\\b(${MONTH})\\.? ((?:19|20)\\d\\d)\\b`, 'i').exec(flat))) out.twin_joined = `${m[1]} ${m[2]}`;
+      const age = lines.findIndex((l) => /\bage\b/i.test(l));
+      if (age !== -1 && (m = /\b(\d{2})\b/.exec(lines[age + 1] || ''))) out.twin_age = m[1];
+      const when = lines.findIndex((l) => /usually listens/i.test(l));
+      if (when !== -1 && (m = new RegExp(`^([A-Za-z][A-Za-z ]*?)(?=\\s+${MONTH}|\\s*\\d|\\s*$)`, 'i').exec(lines[when + 1] || ''))) {
+        out.twin_listens = m[1].trim();
+      }
+    }
+    return out;
+  }
+
+  async function readShots(files, status) {
+    status.textContent = 'Reading your screenshots…';
+    let found = {};
+    let worker;
+    try {
+      await loadScript(TESSERACT);
+      worker = await window.Tesseract.createWorker('eng');
+      for (const file of files) {
+        const { data } = await worker.recognize(await prepImage(file));
+        found = { ...found, ...parseShot(data.text) };
+      }
+    } catch {
+      status.textContent = "Couldn't read screenshots on this device. Type it in instead.";
+      return;
+    } finally {
+      worker?.terminate();
+    }
+    const keys = Object.keys(found).filter((k) => form.elements[k]);
+    for (const k of keys) form.elements[k].value = found[k];
+    if (keys.length) { status.classList.add('ok'); track('screenshots_read'); }
+    status.textContent = keys.length
+      ? `Got ${keys.length} detail${keys.length === 1 ? '' : 's'} from your screenshot${files.length === 1 ? '' : 's'}. Check them as you go.`
+      : "Couldn't find a twin card in that. Type it in instead.";
+  }
+
+  // ---------- shareable card (1080x1920, drawn on canvas) ----------
+  const C = { ink: '#0b0c0a', lime: '#d4f57a', coral: '#ff7f6a', peri: '#9ba8ff', teal: '#3fd0c0', moss: '#4f7d2c' };
+  const DISPLAY = 'Unbounded, "Arial Black", sans-serif';
+  const BODY = '"DM Sans", system-ui, sans-serif';
+
+  function glowBlob(ctx, x, y, rx, ry, color, alpha) {
+    ctx.save();
+    ctx.translate(x, y);
+    ctx.scale(rx, ry);
+    const g = ctx.createRadialGradient(0, 0, 0, 0, 0, 1);
+    g.addColorStop(0, color);
+    g.addColorStop(1, 'rgba(0,0,0,0)');
+    ctx.globalAlpha = alpha;
+    ctx.fillStyle = g;
+    ctx.fillRect(-1, -1, 2, 2);
+    ctx.restore();
+  }
+
+  function glowRing(ctx, x, y, r, core) {
+    const pass = (color, blur, width) => {
+      ctx.save();
+      ctx.shadowColor = color; ctx.shadowBlur = blur;
+      ctx.strokeStyle = color; ctx.lineWidth = width;
+      ctx.beginPath(); ctx.arc(x, y, r, 0, Math.PI * 2); ctx.stroke();
+      ctx.restore();
+    };
+    pass(C.coral, 90, 30);
+    pass(C.coral, 40, 22);
+    pass(C.peri, 26, 14);
+    pass(core, 8, 7);
+  }
+
+  function fitFont(ctx, text, weight, size, family, maxWidth) {
+    do { ctx.font = `${weight} ${size}px ${family}`; size -= 2; } while (ctx.measureText(text).width > maxWidth && size > 20);
+  }
+
+  // Centered, wrapped text where some runs are bold. parts: [[text, bold], ...]. Returns next y.
+  function richText(ctx, parts, cx, y, maxWidth, size, color) {
+    const font = (bold) => `${bold ? 700 : 400} ${size}px ${BODY}`;
+    const words = [];
+    for (const [t, bold] of parts) {
+      for (const w of String(t).split(/(\s+)/)) if (w) words.push({ w: /^\s+$/.test(w) ? ' ' : w, bold });
+    }
+    const lines = [[]];
+    let width = 0;
+    for (const word of words) {
+      ctx.font = font(word.bold);
+      word.width = ctx.measureText(word.w).width;
+      if (width + word.width > maxWidth && word.w !== ' ' && lines.at(-1).length) { lines.push([]); width = 0; }
+      if (word.w === ' ' && !lines.at(-1).length) continue;
+      lines.at(-1).push(word);
+      width += word.width;
+    }
+    ctx.fillStyle = color;
+    ctx.textAlign = 'left';
+    ctx.textBaseline = 'alphabetic';
+    for (const line of lines) {
+      while (line.length && line.at(-1).w === ' ') line.pop();
+      let x = cx - line.reduce((n, w) => n + w.width, 0) / 2;
+      for (const word of line) { ctx.font = font(word.bold); ctx.fillText(word.w, x, y); x += word.width; }
+      y += size * 1.38;
+    }
+    return y;
+  }
+
+  async function drawCard(d) {
+    try {
+      await Promise.all(['800 60px Unbounded', '700 46px "DM Sans"', '400 46px "DM Sans"'].map((f) => document.fonts.load(f)));
+    } catch { /* fall back to system fonts */ }
+
+    const W = 1080, H = 1920, cx = W / 2;
+    const canvas = document.createElement('canvas');
+    canvas.width = W; canvas.height = H;
+    const ctx = canvas.getContext('2d');
+
+    ctx.fillStyle = C.ink;
+    ctx.fillRect(0, 0, W, H);
+    glowBlob(ctx, cx, -40, 900, 330, C.moss, 0.95);
+    glowBlob(ctx, -80, 1050, 330, 520, C.coral, 0.28);
+    glowBlob(ctx, W + 80, 760, 330, 520, C.peri, 0.3);
+    glowBlob(ctx, cx, 1560, 1000, 240, C.moss, 0.7);
+
+    // Our horizon: a giant record rising from the bottom edge.
+    const ry = 2560, rr = 900;
+    const grooves = [C.peri, C.coral, C.teal, C.lime, C.peri, C.coral, C.teal];
+    ctx.fillStyle = C.ink;
+    ctx.beginPath(); ctx.arc(cx, ry, rr, 0, Math.PI * 2); ctx.fill();
+    grooves.forEach((color, i) => {
+      ctx.save();
+      ctx.shadowColor = color; ctx.shadowBlur = i === 0 ? 70 : 28;
+      ctx.strokeStyle = color; ctx.lineWidth = i === 0 ? 20 : 9;
+      ctx.globalAlpha = i === 0 ? 1 : 0.85 - i * 0.08;
+      ctx.beginPath(); ctx.arc(cx, ry, rr - i * 44, 0, Math.PI * 2); ctx.stroke();
+      ctx.restore();
+    });
+
+    // Header
+    ctx.textAlign = 'center';
+    ctx.fillStyle = C.coral;
+    ctx.font = `700 34px ${BODY}`;
+    if ('letterSpacing' in ctx) ctx.letterSpacing = '5px';
+    ctx.fillText('LOOKING FOR MY AUDIO TWIN', cx, 250);
+    if ('letterSpacing' in ctx) ctx.letterSpacing = '0px';
+    ctx.fillStyle = C.lime;
+    fitFont(ctx, "How we're connected", 800, 74, DISPLAY, 940);
+    ctx.fillText("How we're connected", cx, 350);
+
+    // Two overlapping rings: me, and whoever you are.
+    const y = 760, r = 215, x1 = cx - 150, x2 = cx + 150;
+    glowRing(ctx, x1, y, r, C.lime);
+    glowRing(ctx, x2, y, r, '#eef0ff');
+    ctx.fillStyle = '#161713';
+    ctx.beginPath(); ctx.arc(x1, y, r - 4, 0, Math.PI * 2); ctx.fill();
+    ctx.beginPath(); ctx.arc(x2, y, r - 4, 0, Math.PI * 2); ctx.fill();
+    ctx.save();
+    ctx.beginPath(); ctx.arc(x1, y, r - 4, 0, Math.PI * 2); ctx.clip();
+    ctx.fillStyle = C.coral;
+    ctx.beginPath(); ctx.arc(x2, y, r - 4, 0, Math.PI * 2); ctx.fill();
+    ctx.restore();
+    ctx.strokeStyle = C.ink; ctx.lineWidth = 16; ctx.lineCap = 'round';
+    for (const [dx, h] of [[-36, 44], [0, 120], [36, 44]]) {
+      ctx.beginPath(); ctx.moveTo(cx + dx, y - h / 2); ctx.lineTo(cx + dx, y + h / 2); ctx.stroke();
+    }
+    ctx.textAlign = 'center';
+    ctx.textBaseline = 'middle';
+    ctx.font = `800 120px ${DISPLAY}`;
+    ctx.fillStyle = C.lime;
+    ctx.fillText(initials(d.display_name), x1 - 82, y + 6);
+    ctx.fillStyle = C.peri;
+    ctx.fillText('?', x2 + 82, y + 6);
+    ctx.textBaseline = 'alphabetic';
+
+    // The card, in words
+    let ty = 1120;
+    ty = richText(ctx, [['We both go from '], [d.bridge_artist_a, true], [' to '], [d.bridge_artist_b, true], [" like it's nothing."]], cx, ty, 900, 46, C.lime) + 28;
+    const line2 = [['??', true], [' of our top artists are the same. We each played '], [d.connected_song, true], [' more than '], ['??', true], [' times.']];
+    ty = richText(ctx, line2, cx, ty, 900, 46, C.lime) + 28;
+    if (d.twin_city) ty = richText(ctx, [['You are somewhere near '], [d.twin_city, true], ['.']], cx, ty, 900, 46, C.lime) + 28;
+    ty = richText(ctx, [['Only my real twin knows the missing numbers.']], cx, ty - 4, 900, 38, C.peri) + 36;
+    richText(ctx, [['Got this card? Prove it at'], [' ' + location.host.replace(/^www\./, ''), true]], cx, ty, 900, 46, '#ffffff');
+
+    // Footer
+    ctx.textAlign = 'center';
+    ctx.fillStyle = C.lime;
+    const host = location.host.replace(/^www\./, '').toUpperCase();
+    fitFont(ctx, host, 800, 50, DISPLAY, 860);
+    ctx.fillText(host, cx, 1800);
+    ctx.fillStyle = 'rgba(241,242,234,.6)';
+    ctx.font = `400 26px ${BODY}`;
+    ctx.fillText('Unofficial. Not affiliated with Spotify.', cx, 1856);
+
+    // Film grain
+    const tile = document.createElement('canvas');
+    tile.width = tile.height = 256;
+    const tctx = tile.getContext('2d');
+    const img = tctx.createImageData(256, 256);
+    for (let i = 0; i < img.data.length; i += 4) {
+      const v = Math.random() * 255;
+      img.data[i] = img.data[i + 1] = img.data[i + 2] = v;
+      img.data[i + 3] = 46;
+    }
+    tctx.putImageData(img, 0, 0);
+    ctx.fillStyle = ctx.createPattern(tile, 'repeat');
+    ctx.fillRect(0, 0, W, H);
+
+    return canvas;
+  }
+
+  const shareText = () => `Looking for my audio twin. If you got this same "How we're connected" card, prove it here: ${location.origin}`;
+  const toFile = (canvas) => new Promise((resolve) =>
+    canvas.toBlob((blob) => resolve(new File([blob], 'my-audio-twin.png', { type: 'image/png' })), 'image/png'));
+
+  async function saveCard(canvas) {
+    track('card_saved');
+    const url = URL.createObjectURL(await toFile(canvas));
+    const a = document.createElement('a');
+    a.href = url; a.download = 'my-audio-twin.png';
+    document.body.append(a); a.click(); a.remove();
+    setTimeout(() => URL.revokeObjectURL(url), 10_000);
+  }
+
+  async function shareCard(canvas, btn) {
+    const file = await toFile(canvas);
+    try {
+      if (navigator.canShare?.({ files: [file] })) {
+        await navigator.share({ files: [file], text: shareText() });
+        track('card_shared');
+        return;
+      }
+    } catch (err) {
+      if (err.name === 'AbortError') return; // they closed the share sheet
+    }
+    // No file sharing here (most desktops): save the image and copy the caption.
+    await saveCard(canvas);
+    try { await navigator.clipboard.writeText(shareText()); btn.textContent = 'Saved. Caption copied'; }
+    catch { btn.textContent = 'Saved'; }
+  }
+
+  async function posterSection() {
+    const wrap = el('div', 'step-body');
+    const canvas = await drawCard(saved.data);
+    canvas.className = 'poster';
+    canvas.setAttribute('role', 'img');
+    canvas.setAttribute('aria-label', `Share card: bridge artists ${saved.data.bridge_artist_a} and ${saved.data.bridge_artist_b}, connected by ${saved.data.connected_song}`);
+    const row = el('div', 'row mid');
+    const shareBtn = button('Share my card', 'cta', () => shareCard(canvas, shareBtn));
+    row.append(shareBtn, button('Save image', 'ghost', () => saveCard(canvas)));
+    wrap.append(canvas, row);
+    return wrap;
+  }
+
+  // ---------- results ----------
+  function matchCard(m) {
+    const card = el('div', 'card hit');
+    const who = el('div', 'who');
+    const text = el('div');
+    text.append(el('div', 'name', m.display_name), el('div', 'verdict', "Verified twin. It's them."));
+    who.append(halo(initials(m.display_name), 'avatar'), text);
+    card.append(who);
+
+    if (m.contact) {
+      const c = el('div', 'contact');
+      c.append(el('small', '', 'Say hi'), el('b', '', m.contact));
+      card.append(c);
+    } else if (m.you_shared) {
+      card.append(el('p', 'hint', `You've shared your contact. Waiting on ${m.display_name} to do the same. Check back soon.`));
+    } else {
+      const note = m.they_shared
+        ? `${m.display_name} has already shared theirs. Share yours to see it.`
+        : 'Neither of you sees the other\'s contact until you both tap share.';
+      const btn = button(`Share my contact with ${m.display_name}`, 'cta', async () => {
+        btn.disabled = true;
+        try { await api('POST', `/api/profiles/${saved.id}/share`, { ref: m.ref }); track('contact_shared'); await loadMatches(); }
+        catch (err) { showError(err.message); btn.disabled = false; }
+      });
+      card.append(el('p', 'hint', note), btn);
+    }
+    return card;
+  }
+
+  function actions() {
+    const row = el('div', 'row');
+    row.append(
+      button('Check again', 'ghost', loadMatches),
+      button('Edit my card', 'ghost', () => { fillForm(saved.data); show('cards'); }),
+      button('Delete my card', 'ghost danger', removeProfile),
+    );
+    return row;
+  }
+
+  async function loadMatches() {
+    showError('');
+    results.replaceChildren();
+    const pulse = el('div', 'pulse');
+    pulse.append(el('i'), el('i'), el('i'), el('i'));
+    results.append(pulse, el('h2', '', 'Listening for them…'));
+
+    let matches, unverified;
+    try {
+      ({ matches, unverified } = await api('GET', `/api/profiles/${saved.id}/matches`));
+    } catch (err) {
+      if (err.status === 401) { saved = null; persist(); fillForm(null); show('intro'); return; }
+      results.replaceChildren(el('h2', 'coral', 'Lost the signal.'), el('p', 'lede', err.message), button('Try again', 'cta', loadMatches));
+      return;
+    }
+
+    results.replaceChildren();
+    track(matches.length ? 'twin_found' : 'twin_not_yet');
+    if (matches.length) {
+      results.append(
+        el('h2', '', 'Found them.'),
+        el('p', 'lede', 'Somewhere out there, someone has your exact ears. Turns out they were looking too.'),
+        ...matches.map(matchCard),
+      );
+    } else {
+      results.append(
+        el('h2', 'coral', 'Not yet.'),
+        el('p', 'lede', "Your twin hasn't shown up. Post your card. When they see it and prove it here, this page will show them."),
+        await posterSection(),
+      );
+    }
+    if (unverified) {
+      results.append(el('p', 'hint warn', `${unverified} ${unverified === 1 ? 'person has' : 'people have'} entered your card but couldn't prove it, so we haven't shown them to you. If you were expecting your twin, ask them to double-check their details.`));
+    }
+    results.append(
+      el('p', 'hint', 'Your real twin shows up on this page. Anyone who just DMs you is unverified. Come back in this browser to check.'),
+      actions(),
+    );
+  }
+
+  async function removeProfile() {
+    if (!confirm('Delete your card? Your twin will no longer be able to find you.')) return;
+    try {
+      await api('DELETE', `/api/profiles/${saved.id}`);
+    } catch (err) {
+      if (err.status !== 401) { showError(err.message); return; }
+    }
+    saved = null;
+    persist();
+    fillForm(null);
+    show('intro');
+  }
+
+  // ---------- wiring ----------
+  progress.replaceChildren(...FORM_STEPS.map(() => el('span')));
+  $('#shots').addEventListener('change', async (e) => {
+    const files = [...e.target.files].slice(0, 4);
+    if (files.length) await readShots(files, $('#shots-status'));
+    e.target.value = '';
+  });
+  $('#start').addEventListener('click', () => { track('start'); show('cards'); });
+  $('#back').addEventListener('click', () => show(ORDER[ORDER.indexOf(current) - 1]));
+  form.addEventListener('submit', (e) => {
+    e.preventDefault(); // Enter key and the round button both land here
+    if (!FORM_STEPS.includes(current) || !validStep(current)) return;
+    if (current === 'you') submit();
+    else show(ORDER[ORDER.indexOf(current) + 1]);
+  });
+
+  if (saved?.id && saved.token && saved.data) {
+    fillForm(saved.data);
+    show('results');
+    loadMatches();
+  } else {
+    saved = null;
+    show('intro');
+  }
+})();

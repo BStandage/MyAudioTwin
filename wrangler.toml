@@ -1,0 +1,17 @@
+name = "myaudiotwin"
+main = "src/worker.js"
+compatibility_date = "2025-09-01"
+
+# Uncomment once myaudiotwin.app has been added to your Cloudflare account (nameservers switched):
+# routes = [{ pattern = "myaudiotwin.app", custom_domain = true }]
+
+[assets]
+directory = "./public"
+binding = "ASSETS"
+
+[[d1_databases]]
+binding = "DB"
+database_name = "myaudiotwin"
+# Replace with the id printed by: npx wrangler d1 create myaudiotwin
+database_id = "00000000-0000-0000-0000-000000000000"
+migrations_dir = "migrations"

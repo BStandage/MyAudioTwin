@@ -1,0 +1,15 @@
+{
+  "name": "myaudiotwin",
+  "version": "1.0.0",
+  "private": true,
+  "type": "module",
+  "description": "Find the person on the other side of your audio twin card.",
+  "scripts": {
+    "dev": "wrangler d1 migrations apply myaudiotwin --local && wrangler dev",
+    "deploy": "wrangler d1 migrations apply myaudiotwin --remote && wrangler deploy",
+    "test": "node --test"
+  },
+  "devDependencies": {
+    "wrangler": "^4.170.0"
+  }
+}

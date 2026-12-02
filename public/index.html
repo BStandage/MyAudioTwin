@@ -1,0 +1,177 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <title>MyAudioTwin — find the other half of your twin card</title>
+  <meta name="description" content="Someone out there has your exact ears. Upload your twin cards and we'll find the person on the other side of them.">
+  <meta name="theme-color" content="#0b0c0a">
+  <link rel="icon" href="favicon.svg" type="image/svg+xml">
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Unbounded:wght@600;800&family=DM+Sans:opsz,wght@9..40,400;9..40,500;9..40,700&display=swap" rel="stylesheet">
+  <link rel="stylesheet" href="styles.css">
+</head>
+<body>
+  <div class="aurora" aria-hidden="true"><i class="a1"></i><i class="a2"></i><i class="a3"></i><i class="a4"></i></div>
+  <div class="grain" aria-hidden="true"></div>
+
+  <div class="frame">
+    <header class="top">
+      <div class="progress" id="progress" role="progressbar" aria-label="Progress" aria-valuemin="0" aria-valuemax="2" aria-valuenow="0" hidden></div>
+      <a class="brand" href="./" aria-label="MyAudioTwin home">
+        <svg class="mark" viewBox="0 0 64 40" aria-hidden="true">
+          <g fill="none">
+            <circle cx="22" cy="20" r="11.5" stroke="#D4F57A" stroke-width="1.4" opacity=".5"/>
+            <circle cx="42" cy="20" r="11.5" stroke="#9BA8FF" stroke-width="1.4" opacity=".5"/>
+            <path d="M32 6.25A17 17 0 0 1 32 33.75A17 17 0 0 1 32 6.25Z" fill="#FF7F6A"/>
+            <circle cx="22" cy="20" r="17" stroke="#D4F57A" stroke-width="3"/>
+            <circle cx="42" cy="20" r="17" stroke="#9BA8FF" stroke-width="3"/>
+            <path d="M28.6 17.5v5M32 12.5v15M35.4 17.5v5" stroke="#0b0c0a" stroke-width="2" stroke-linecap="round"/>
+          </g>
+        </svg>
+        <span>myaudiotwin</span>
+      </a>
+    </header>
+
+    <form id="story" novalidate autocomplete="off">
+      <!-- intro -->
+      <section class="step" data-step="intro">
+        <div class="step-body center">
+          <svg class="mark hero-mark" viewBox="0 0 64 40" aria-hidden="true">
+            <g fill="none">
+              <circle cx="22" cy="20" r="11.5" stroke="#D4F57A" stroke-width="1" opacity=".5"/>
+              <circle cx="42" cy="20" r="11.5" stroke="#9BA8FF" stroke-width="1" opacity=".5"/>
+              <path d="M32 6.25A17 17 0 0 1 32 33.75A17 17 0 0 1 32 6.25Z" fill="#FF7F6A"/>
+              <circle cx="22" cy="20" r="17" stroke="#D4F57A" stroke-width="2.4"/>
+              <circle cx="42" cy="20" r="17" stroke="#9BA8FF" stroke-width="2.4"/>
+              <path d="M28.6 17.5v5M32 12.5v15M35.4 17.5v5" stroke="#0b0c0a" stroke-width="2" stroke-linecap="round"/>
+            </g>
+          </svg>
+          <h1>Someone out there has your exact ears.</h1>
+          <p class="lede">You got a twin card. So did they. Drop yours in and we'll introduce you.</p>
+          <button type="button" class="cta" id="start">Let's find them</button>
+          <p class="fine">Two screenshots, about a minute. No login.</p>
+        </div>
+      </section>
+
+      <!-- page 1: both cards -->
+      <section class="step" data-step="cards" hidden>
+        <div class="step-body">
+          <h2>Drop in your two twin cards.</h2>
+          <div class="upload-row">
+            <label class="upload">
+              <input type="file" id="shots" accept="image/*" multiple>
+              <span>Upload my screenshots</span>
+            </label>
+            <p class="hint" id="shots-status" role="status">Your "How we're connected" and "My Audio Twin" shares. They're read on your device and never leave it. Or just type it in below.</p>
+          </div>
+
+          <fieldset class="group">
+            <legend class="eyebrow">Copy from your 'How we're connected' screen</legend>
+            <label>Bridge artist one
+              <input name="bridge_artist_a" required maxlength="80" enterkeyhint="next" placeholder="First artist on the card">
+            </label>
+            <label>Bridge artist two
+              <input name="bridge_artist_b" required maxlength="80" enterkeyhint="next" placeholder="Second artist on the card">
+            </label>
+            <label>Connected song
+              <input name="connected_song" required maxlength="120" enterkeyhint="next" placeholder="Song title">
+            </label>
+            <div class="grid2">
+              <label>Artists you share
+                <input name="shared_artist_count" type="number" inputmode="numeric" required min="0" max="100000" step="1" enterkeyhint="next" placeholder="22">
+              </label>
+              <label>Plays of that song
+                <input name="connected_song_plays" type="number" inputmode="numeric" required min="0" max="1000000" step="1" enterkeyhint="next" placeholder="27">
+              </label>
+            </div>
+          </fieldset>
+
+          <fieldset class="group">
+            <legend class="eyebrow">Copy from your 'My Audio Twin' card</legend>
+            <label>Located close to
+              <input name="twin_city" maxlength="60" enterkeyhint="next" placeholder="e.g. Sydney, Australia">
+            </label>
+            <div class="grid2">
+              <label>Their age
+                <input name="twin_age" type="number" inputmode="numeric" required min="13" max="120" step="1" enterkeyhint="next" placeholder="24">
+              </label>
+              <label>Their star sign
+                <select name="twin_sign" required>
+                  <option value="">Pick one</option>
+                  <option>Aries</option><option>Taurus</option><option>Gemini</option><option>Cancer</option>
+                  <option>Leo</option><option>Virgo</option><option>Libra</option><option>Scorpio</option>
+                  <option>Sagittarius</option><option>Capricorn</option><option>Aquarius</option><option>Pisces</option>
+                </select>
+              </label>
+            </div>
+          </fieldset>
+        </div>
+      </section>
+
+      <!-- page 2: me -->
+      <section class="step" data-step="you" hidden>
+        <div class="step-body">
+          <h2>Now prove you're you.</h2>
+          <fieldset class="group">
+            <legend class="eyebrow">Private. Never shown, never on your share card</legend>
+            <p class="hint">Your twin's card says these things about you. Anyone can copy a card off TikTok. Only your real twin's will match.</p>
+            <div class="grid2">
+              <label>Your age
+                <input name="my_age" type="number" inputmode="numeric" required min="13" max="120" step="1" enterkeyhint="next" placeholder="31">
+              </label>
+              <label>Your star sign
+                <select name="my_sign" required>
+                  <option value="">Pick one</option>
+                  <option>Aries</option><option>Taurus</option><option>Gemini</option><option>Cancer</option>
+                  <option>Leo</option><option>Virgo</option><option>Libra</option><option>Scorpio</option>
+                  <option>Sagittarius</option><option>Capricorn</option><option>Aquarius</option><option>Pisces</option>
+                </select>
+              </label>
+            </div>
+            <label>Nearest big city
+              <input name="my_city" maxlength="60" enterkeyhint="next" placeholder="e.g. Tampa">
+            </label>
+          </fieldset>
+
+          <fieldset class="group">
+            <legend class="eyebrow">For your twin</legend>
+            <label>What should they call you
+              <input name="display_name" required maxlength="40" enterkeyhint="next" placeholder="A first name or nickname">
+            </label>
+            <label>How to reach you
+              <input name="contact" required maxlength="100" enterkeyhint="done" placeholder="@you on Instagram, Discord, whatever">
+            </label>
+            <label class="check">
+              <input type="checkbox" name="consent" required>
+              <span>Only a verified twin can see my name. My contact stays hidden until we both tap share.</span>
+            </label>
+          </fieldset>
+        </div>
+      </section>
+
+      <!-- results -->
+      <section class="step" data-step="results" hidden>
+        <div class="step-body" id="results" aria-live="polite"></div>
+      </section>
+
+      <p class="error" id="error" role="alert" hidden></p>
+
+      <nav class="nav" id="nav" hidden>
+        <button type="button" class="back" id="back" aria-label="Back">
+          <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M14.5 5.5 8 12l6.5 6.5" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"/></svg>
+        </button>
+        <button type="submit" class="next" id="next" aria-label="Next">
+          <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 12h13M12.5 5.5 19 12l-6.5 6.5" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round"/></svg>
+        </button>
+      </nav>
+    </form>
+
+    <footer class="foot">Unofficial. Not affiliated with Spotify.</footer>
+  </div>
+
+  <script src="analytics.js" defer></script>
+  <script src="app.js" defer></script>
+</body>
+</html>
