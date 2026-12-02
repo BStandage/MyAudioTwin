@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { norm, normSong, bridgeKey, cityKey, hasEnough, compare, isMatch } from '../lib/match.js';
+import { norm, normSong, bridgeKey, cityKey, hasEnough, compare, isMatch, signName } from '../lib/match.js';
 
 // Build a stored-profile shape. Pass null / '' to leave a field out.
 const profile = (o = {}) => {
@@ -188,4 +188,13 @@ test('the same person signing up twice does not match themselves', () => {
   assert.equal(c.sameTwinCard, true);
   assert.equal(isMatch(c), false);
   assert.equal(compare(ana(), bo()).sameTwinCard, false);
+});
+
+test('star signs are understood in the languages cards come in', () => {
+  for (const [typed, en] of [['Peixes', 'Pisces'], ['PISCIS', 'Pisces'], ['Escorpio', 'Scorpio'], ['Capricórnio', 'Capricorn'], ['Sagitário', 'Sagittarius'],
+    ['Câncer', 'Cancer'], ['Leão', 'Leo'], ['Terazi', 'Libra'], ['Verseau', 'Aquarius'], ['Boogschutter', 'Sagittarius'], ['Géminis', 'Gemini'], [' aries ', 'Aries'], ['Áries', 'Aries']]) {
+    assert.equal(signName(typed), en, typed);
+  }
+  assert.equal(signName('Ophiuchus'), '');
+  assert.equal(signName(null), '');
 });

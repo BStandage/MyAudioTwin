@@ -1,4 +1,4 @@
-import { norm, cityKey, bridgeKey, normSong, compare, isMatch, hasEnough } from '../lib/match.js';
+import { norm, cityKey, signName, bridgeKey, normSong, compare, isMatch, hasEnough } from '../lib/match.js';
 
 const SIGNS = ['Aries', 'Taurus', 'Gemini', 'Cancer', 'Leo', 'Virgo', 'Libra', 'Scorpio', 'Sagittarius', 'Capricorn', 'Aquarius', 'Pisces'];
 const COLS = [
@@ -52,7 +52,7 @@ function decade(v) {
   const n = int(typeof v === 'string' ? v.replace(/s$/i, '').trim() : v, 0, 129);
   return n === null ? null : Math.floor(n / 10) * 10;
 }
-const sign = (v) => SIGNS.find((s) => s.toLowerCase() === String(v ?? '').trim().toLowerCase()) || '';
+const sign = (v) => signName(v);
 
 function parseProfile(body) {
   if (!body || typeof body !== 'object') return { error: 'Invalid request.' };
@@ -125,7 +125,7 @@ const EXPECTED = {
 // still logged, because "the card didn't show it" and "the reader missed it" look the same from here.
 
 const READ_PROMPT = `You read a screenshot of a music app's "audio twin" share card and extract its details as JSON.
-The wording varies between cards, so go by meaning, not exact phrases.
+The wording varies between cards, and cards come in many languages (English, Spanish, Portuguese, French, Italian, German, Turkish and more), so go by meaning, not exact phrases. The example phrases below are in English; find their equivalents in the card's language.
 
 card_type:
 - "connected": describes how two listeners are connected. Each such card shows only SOME of: two bridge artists, a shared genre, a song both played, a shared listening-age decade, a count of shared artists. Whatever is absent is null.
@@ -141,7 +141,7 @@ Fields (use null when the card does not show it; never guess or invent):
 - connected_song_plays: that number N.
 - twin_city: the place after "Located close to:" or "Your audio twin is close to", written as shown (for example "Sydney, Australia").
 - twin_age: the number shown under the "Age" label on a "twin" card only. Always null on a "connected" card.
-- twin_sign: the star sign.
+- twin_sign: the star sign, in English (Aries, Taurus, Gemini, Cancer, Leo, Virgo, Libra, Scorpio, Sagittarius, Capricorn, Aquarius, Pisces). Translate it if the card is in another language.
 
 Ignore filler such as "Parallel lives." or "without missing a beat", logos, web addresses and photos.
 Copy names exactly as written on the card.`;
