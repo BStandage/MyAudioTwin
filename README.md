@@ -26,46 +26,71 @@ Cloudflare dashboard; the share card prints whatever host the site is served fro
 
 ## How it works
 
-Each person gives three things:
+Each person gives:
 
-1. **Their "How we're connected" card.** Identical for both twins. This is the public hook.
-2. **Their "My Audio Twin" card.** It describes the *other* person (city, age, star sign).
+1. **Their "How we're connected" card.** Identical for both twins. It is modular: each card shows a random
+   subset of bridge artists, shared genre, a shared song with play count, a shared listening-age decade, and a
+   shared-artist count.
+2. **Their "My Audio Twin" card.** It describes the *other* person (location, age, star sign).
 3. **Their own age, star sign and nearest city.** Private: only ever compared, never returned by the API.
 
-Screenshots of the two cards can be uploaded instead of typed. The form they fill is the confirm
-screen: every field stays editable and anything unread is highlighted.
+**Every card field is optional.** A profile needs either both bridge artists, or the twin's location plus two
+more twin-card details; otherwise the form says "Add a couple more details so we can match you." Each card
+field has a "My card didn't show this" toggle so an empty box reads as a choice, not an error.
+
+The listening-age decade ("Your listening ages are both in the 20s") is Wrapped's listening age for the pair.
+It is stored as `shared_listening_age_decade` and is never compared with, or read into, anyone's real age.
+
+### Reading screenshots
+
+Screenshots of the two cards can be uploaded instead of typed. The form they fill is the confirm screen:
+every field stays editable, and anything not read is simply left blank.
 
 - **Server reader (first choice):** the browser downscales each screenshot and posts it to
   `/api/read-cards`, which asks a Workers AI vision model (`VISION_MODEL` in [src/worker.js](src/worker.js))
   for the fields as JSON. It goes by meaning, so the cards' different wordings all work. Images are not stored.
 - **On-device fallback:** if that call fails (for example the free daily AI allowance is used up), the
   browser reads the screenshots itself with tesseract.js and tolerant patterns.
-- **Failure log:** any read that comes back incomplete is recorded in the `parse_log` table with the
-  missing field names and the text the reader produced, never the image. View it with `npm run parse-log`.
+- **Failure log:** a read is recorded in the `parse_log` table when a card is not recognised, a connected card
+  yields nothing, or a twin card is missing location, age or sign. It stores the missing field names and the
+  text the reader produced, never the image. View it with `npm run parse-log`.
 
-### Verification ([lib/match.js](lib/match.js))
+### Matching ([lib/match.js](lib/match.js))
 
-Two people are shown to each other only if **all** of this holds:
+Only fields **both** people filled in are compared. A field missing on either side cannot match and cannot
+count against. Confidence is points earned / points possible over those shared fields:
 
-- same bridge artists (unordered, normalized), same connected song, same play count
-- same shared-artist count and same shared genre, where both people filled those in (not every card shows them)
-- at least 2 of 3 facts on my twin card match what they said about themselves (age may be off by one)
-- at least 2 of 3 facts on their twin card match what I said about myself
+| Field | Points | On the share card? |
+| --- | --- | --- |
+| Bridge artists (unordered pair, normalized) | 50 | yes |
+| Connected song | 30 | yes |
+| Song play count | 15 | hidden |
+| Shared-artist count | 15 | hidden |
+| Shared genre | 10 | yes |
+| Listening-age decade | 10 | yes |
+| Each twin-card fact vs. the other person's own answer (age within one, star sign, city), both directions | 25 each | age and sign: no. city: yes |
 
-The connected card alone proves nothing, because it gets posted publicly. The share image therefore hides the
-numbers, and an impostor has no card that describes the person they are imitating. People who copy the
-public part but fail the proof are counted ("1 person entered your card but couldn't prove it") and never shown.
+Two people are shown to each other when all of these hold:
 
-A verified match shows only the other person's display name. Contact details appear once **both** have tapped share.
+- confidence is at least 70%, across at least 3 shared fields
+- at least 2 matching details that are **not** on the public share card (play count, artist count, age, star
+  sign), so copying someone's post is never enough
+- if both gave bridge artists, they are the same pair
+- a filled-in twin card must not plainly describe someone else: where 2+ facts were compared in a direction,
+  at least half agree
+- with no matching bridge artists or song (twin-card-only profiles), at least 4 facts were compared, in both directions
 
-`score()` keeps the original point values (bridge +50, song +30, plays +15, count +15, instant 100 on
-bridge + song + count). It is used to spot people who hold the public part of a card.
+People who share a card's public part but fail these are counted ("1 person entered your card but couldn't
+prove it") and never shown. A match shows the other person's display name, the confidence, and whether their
+twin card describes you. Contact details appear once **both** have tapped share.
 
 ### Limits worth knowing
 
-- Someone who knows a person's age, star sign and city, and guesses both hidden numbers, could pass. Writes are
-  rate limited per IP (12 per 10 minutes) and the mutual share tap is the backstop.
-- If someone posts the original Spotify share instead of ours, the numbers are public and only the facts protect them.
+- "Missing never penalizes" means someone who leaves their own twin card blank is not checked against you in
+  that direction. If a person posts their original Spotify cards (which show the hidden numbers and the twin's
+  age and sign), a copycat who enters only that can reach a match. The match card then says their twin card
+  does not describe you, and the mutual share tap is the backstop.
+- Writes are rate limited per IP (12 per 10 minutes), which also caps guessing.
 - The server reader runs on the Workers AI free allowance (10,000 neurons a day). Past that, uploads use the
   on-device fallback until the allowance resets.
 - No notifications. People come back to the site in the same browser to see whether their twin has arrived.
@@ -75,7 +100,7 @@ bridge + song + count). It is used to spot people who hold the public part of a 
 
 - `POST /api/profiles` → `{ id, token }`
 - `PUT /api/profiles/:id`, `DELETE /api/profiles/:id`
-- `GET /api/profiles/:id/matches` → `{ matches: [{ ref, display_name, you_shared, they_shared, contact }], unverified }`
+- `GET /api/profiles/:id/matches` → `{ matches: [{ ref, display_name, confidence, describes_you, you_shared, they_shared, contact }], unverified }`
 - `POST /api/profiles/:id/share` with `{ ref }`
 - `POST /api/read-cards` with `{ images: [base64 JPEG, ...] }` → `{ fields, cards }` (no auth, rate limited)
 - `POST /api/parse-log` with `{ missing, detail }` (used by the on-device fallback)

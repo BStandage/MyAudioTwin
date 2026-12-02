@@ -78,45 +78,56 @@
               <input type="file" id="shots" accept="image/*" multiple>
               <span>Upload my screenshots</span>
             </label>
-            <p class="hint" id="shots-status" role="status">Your "How we're connected" and "My Audio Twin" shares. We read them to fill this in and never keep the images. Or just type it in below.</p>
+            <p class="hint" id="shots-status" role="status">Your "How we're connected" and "My Audio Twin" shares. We read them to fill this in and never keep the images. Or just type it in below. Not every card shows everything, and that's fine.</p>
           </div>
 
           <fieldset class="group">
             <legend class="eyebrow">Copy from your 'How we're connected' screen</legend>
             <label>Bridge artist one
-              <input name="bridge_artist_a" required maxlength="80" enterkeyhint="next" placeholder="First artist on the card">
+              <input name="bridge_artist_a" data-skip maxlength="80" enterkeyhint="next" placeholder="First artist on the card">
             </label>
             <label>Bridge artist two
-              <input name="bridge_artist_b" required maxlength="80" enterkeyhint="next" placeholder="Second artist on the card">
+              <input name="bridge_artist_b" data-skip maxlength="80" enterkeyhint="next" placeholder="Second artist on the card">
             </label>
             <label>Connected song
-              <input name="connected_song" required maxlength="120" enterkeyhint="next" placeholder="Song title">
+              <input name="connected_song" data-skip maxlength="120" enterkeyhint="next" placeholder="Song title">
             </label>
             <div class="grid2">
               <label>Plays of that song
-                <input name="connected_song_plays" type="number" inputmode="numeric" required min="0" max="1000000" step="1" enterkeyhint="next" placeholder="27">
+                <input name="connected_song_plays" data-skip type="number" inputmode="numeric" min="0" max="1000000" step="1" enterkeyhint="next" placeholder="27">
               </label>
               <label>Artists you share
-                <input name="shared_artist_count" type="number" inputmode="numeric" min="0" max="100000" step="1" enterkeyhint="next" placeholder="If shown">
+                <input name="shared_artist_count" data-skip type="number" inputmode="numeric" min="0" max="100000" step="1" enterkeyhint="next" placeholder="22">
               </label>
             </div>
-            <label>Top genre you share
-              <input name="shared_genre" maxlength="40" enterkeyhint="next" placeholder="If your card shows one">
-            </label>
-            <p class="hint">Cards differ. Leave a box empty if yours doesn't show it.</p>
+            <div class="grid2">
+              <label>Top genre you share
+                <input name="shared_genre" data-skip maxlength="40" enterkeyhint="next" placeholder="e.g. Indie rock">
+              </label>
+              <label>Listening ages both in the
+                <select name="shared_listening_age_decade" data-skip>
+                  <option value="">Pick one</option>
+                  <option value="10">10s</option><option value="20">20s</option><option value="30">30s</option>
+                  <option value="40">40s</option><option value="50">50s</option><option value="60">60s</option>
+                  <option value="70">70s</option><option value="80">80s</option><option value="90">90s</option>
+                </select>
+              </label>
+            </div>
+            <p class="hint">Each card shows a different mix of these. Fill in what yours has.</p>
+
           </fieldset>
 
           <fieldset class="group">
             <legend class="eyebrow">Copy from your 'My Audio Twin' card</legend>
-            <label>Located close to
-              <input name="twin_city" maxlength="60" enterkeyhint="next" placeholder="e.g. Sydney, Australia">
+            <label>Located close to (city, country)
+              <input name="twin_city" data-skip maxlength="60" enterkeyhint="next" placeholder="e.g. Sydney, Australia">
             </label>
             <div class="grid2">
               <label>Their age
-                <input name="twin_age" type="number" inputmode="numeric" required min="13" max="120" step="1" enterkeyhint="next" placeholder="24">
+                <input name="twin_age" data-skip type="number" inputmode="numeric" min="13" max="120" step="1" enterkeyhint="next" placeholder="24">
               </label>
               <label>Their star sign
-                <select name="twin_sign" required>
+                <select name="twin_sign" data-skip>
                   <option value="">Pick one</option>
                   <option>Aries</option><option>Taurus</option><option>Gemini</option><option>Cancer</option>
                   <option>Leo</option><option>Virgo</option><option>Libra</option><option>Scorpio</option>

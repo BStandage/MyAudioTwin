@@ -270,7 +270,11 @@ button { font: inherit; cursor: pointer; }
 
 .callout { margin: 0; padding: 0.9rem 1.05rem; border-radius: 16px; border: 1.5px solid rgba(212, 245, 122, 0.45); background: rgba(212, 245, 122, 0.09); color: var(--text); font-size: 1rem; }
 
-input.needs, select.needs { border-color: var(--coral); box-shadow: 0 0 0 4px rgba(255, 127, 106, 0.16); }
+.field { display: flex; flex-direction: column; gap: 0.4rem; min-width: 0; }
+.skip { align-self: flex-start; padding: 0.15rem 0; background: none; border: 0; color: var(--muted); font-size: 0.8rem; text-align: left; text-decoration: underline; text-underline-offset: 3px; }
+.skip:hover { color: var(--text); }
+.field.skipped :is(input, select) { opacity: 0.5; border-style: dashed; }
+.field.skipped .skip { color: var(--lime); text-decoration: none; }
 
 .foot { padding: 0.6rem 0 0.2rem; text-align: center; color: #7d8174; font-size: 0.78rem; }
 

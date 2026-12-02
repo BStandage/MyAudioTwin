@@ -1,8 +1,9 @@
-import { bridgeKey, normSong, score, verify } from '../lib/match.js';
+import { bridgeKey, normSong, compare, isMatch, hasEnough } from '../lib/match.js';
 
 const SIGNS = ['Aries', 'Taurus', 'Gemini', 'Cancer', 'Leo', 'Virgo', 'Libra', 'Scorpio', 'Sagittarius', 'Capricorn', 'Aquarius', 'Pisces'];
 const COLS = [
   'display_name', 'contact', 'bridge_artist_a', 'bridge_artist_b', 'shared_artist_count', 'shared_genre',
+  'shared_listening_age_decade',
   'connected_song', 'connected_song_plays', 'bridge_key', 'song_key',
   'twin_city', 'twin_age', 'twin_sign', 'my_city', 'my_age', 'my_sign',
 ];
@@ -45,6 +46,11 @@ function int(v, min, max) {
   const n = Number(v);
   return Number.isInteger(n) && n >= min && n <= max ? n : null;
 }
+// "20s", "20" or 24 -> 20. Wrapped's listening-age decade for the pair; not a real age.
+function decade(v) {
+  const n = int(typeof v === 'string' ? v.replace(/s$/i, '').trim() : v, 0, 129);
+  return n === null ? null : Math.floor(n / 10) * 10;
+}
 const sign = (v) => SIGNS.find((s) => s.toLowerCase() === String(v ?? '').trim().toLowerCase()) || '';
 
 function parseProfile(body) {
@@ -56,6 +62,7 @@ function parseProfile(body) {
     bridge_artist_b: text(body.bridge_artist_b, 80),
     shared_artist_count: int(body.shared_artist_count, 0, 100000), // not every card shows it
     shared_genre: text(body.shared_genre, 40), // some cards show this instead
+    shared_listening_age_decade: decade(body.shared_listening_age_decade),
     connected_song: text(body.connected_song, 120),
     connected_song_plays: int(body.connected_song_plays, 0, 1000000),
     twin_city: text(body.twin_city, 60),
@@ -65,16 +72,13 @@ function parseProfile(body) {
     my_age: int(body.my_age, 13, 120),
     my_sign: sign(body.my_sign),
   };
-  if (!p.bridge_artist_a || !p.bridge_artist_b) return { error: 'Both bridge artists are required.' };
-  if (!p.connected_song) return { error: 'The connected song is required.' };
-  if (p.connected_song_plays === null) return { error: 'The number of plays from your connected card is required.' };
-  if (p.twin_age === null || !p.twin_sign) return { error: "Your twin's age and star sign are required." };
+  // Cards vary, so no single card field is required: just enough of them to match on.
+  if (!hasEnough(p)) return { error: 'Add a couple more details so we can match you.' };
   if (p.my_age === null || !p.my_sign) return { error: 'Your own age and star sign are required.' };
   if (!p.display_name) return { error: 'A name is required.' };
   if (!p.contact) return { error: 'A way to reach you is required.' };
-  p.bridge_key = bridgeKey(p.bridge_artist_a, p.bridge_artist_b);
-  p.song_key = normSong(p.connected_song);
-  if (!p.bridge_key || !p.song_key) return { error: 'Those names need at least one letter or number.' };
+  p.bridge_key = bridgeKey(p.bridge_artist_a, p.bridge_artist_b); // '' unless both artists are given
+  p.song_key = p.connected_song ? normSong(p.connected_song) : '';
   return { profile: p };
 }
 
@@ -109,30 +113,33 @@ async function limited(request, env, bucket) {
 const SLOW_DOWN = { error: 'Slow down a little and try again in a few minutes.' };
 
 // ---------- reading uploaded cards ----------
-const CARD_FIELDS = ['bridge_artist_a', 'bridge_artist_b', 'shared_artist_count', 'shared_genre', 'connected_song', 'connected_song_plays'];
+const CARD_FIELDS = ['bridge_artist_a', 'bridge_artist_b', 'shared_artist_count', 'shared_genre', 'shared_listening_age_decade', 'connected_song', 'connected_song_plays'];
 const TWIN_FIELDS = ['twin_city', 'twin_age', 'twin_sign'];
 // What a readable card of each type should always give us. Anything missing from here gets logged.
 const EXPECTED = {
   connected: ['bridge_artist_a', 'bridge_artist_b', 'connected_song', 'connected_song_plays'],
   twin: ['twin_city', 'twin_age', 'twin_sign'],
 };
+// Cards legitimately leave things out, so a missing field is not an error for the user. It is
+// still logged, because "the card didn't show it" and "the reader missed it" look the same from here.
 
 const READ_PROMPT = `You read a screenshot of a music app's "audio twin" share card and extract its details as JSON.
 The wording varies between cards, so go by meaning, not exact phrases.
 
 card_type:
-- "connected": describes how two listeners are connected (two bridge artists, shared artists or a shared genre, a song both played).
+- "connected": describes how two listeners are connected. Each such card shows only SOME of: two bridge artists, a shared genre, a song both played, a shared listening-age decade, a count of shared artists. Whatever is absent is null.
 - "twin": describes one person (where they are located, age, star sign).
 - "other": anything else.
 
 Fields (use null when the card does not show it; never guess or invent):
 - bridge_artist_a, bridge_artist_b: the two artists in a sentence like "We both jump from X to Y" or "You two hop from X to Y". X is a, Y is b.
-- shared_artist_count: the number N in "N of our top artists are the same".
+- shared_artist_count: the number N in "N of our top artists are the same" or "overlap with N top artists".
+- shared_listening_age_decade: the decade as a number in "Your listening ages are both in the 20s" (answer 20). This is a "listening age" about the pair. It is NOT a person's age: never put it in twin_age, and never put a person's age here.
 - shared_genre: the genre in "You share <genre> as a top genre".
 - connected_song: the song TITLE only (not the artist) in "We each played <song> by <artist> more than N times" or "You each played <song> by <artist> N times".
 - connected_song_plays: that number N.
 - twin_city: the place after "Located close to:" or "Your audio twin is close to", written as shown (for example "Sydney, Australia").
-- twin_age: the number shown under Age.
+- twin_age: the number shown under the "Age" label on a "twin" card only. Always null on a "connected" card.
 - twin_sign: the star sign.
 
 Ignore filler such as "Parallel lives." or "without missing a beat", logos, web addresses and photos.
@@ -146,6 +153,7 @@ const READ_SCHEMA = {
     bridge_artist_b: { type: ['string', 'null'] },
     shared_artist_count: { type: ['integer', 'null'] },
     shared_genre: { type: ['string', 'null'] },
+    shared_listening_age_decade: { type: ['integer', 'null'] },
     connected_song: { type: ['string', 'null'] },
     connected_song_plays: { type: ['integer', 'null'] },
     twin_city: { type: ['string', 'null'] },
@@ -163,6 +171,7 @@ function cleanRead(o) {
     bridge_artist_b: blank(text(o.bridge_artist_b, 80)),
     shared_artist_count: int(o.shared_artist_count, 0, 100000),
     shared_genre: blank(text(o.shared_genre, 40)),
+    shared_listening_age_decade: decade(o.shared_listening_age_decade),
     connected_song: blank(text(o.connected_song, 120)),
     connected_song_plays: int(o.connected_song_plays, 0, 1000000),
     twin_city: blank(text(o.twin_city, 60)),
@@ -195,7 +204,11 @@ async function readOneCard(env, b64) {
   let parsed = {};
   try { parsed = JSON.parse(raw.slice(raw.indexOf('{'), raw.lastIndexOf('}') + 1)); } catch { /* logged below as unparseable */ }
   const type = ['connected', 'twin'].includes(parsed.card_type) ? parsed.card_type : 'other';
-  return { type, fields: cleanRead(parsed), raw };
+  const fields = cleanRead(parsed);
+  // Belt and braces: a connected card has no real age, and a twin card has no listening-age decade.
+  if (type === 'connected') delete fields.twin_age;
+  if (type === 'twin') delete fields.shared_listening_age_decade;
+  return { type, fields, raw };
 }
 
 // Record a read that came back incomplete. Never stores the image: only which fields were
@@ -229,7 +242,10 @@ async function readCards(request, env) {
   for (const r of reads) for (const [k, v] of Object.entries(r.fields)) if (!(k in fields)) fields[k] = v;
 
   for (const r of reads) {
-    const missing = r.type === 'other' ? ['unrecognized_card'] : EXPECTED[r.type].filter((k) => !(k in r.fields));
+    // The connected card is modular, so absent sentences are normal: only log it when nothing was read.
+    const missing = r.type === 'other' ? ['unrecognized_card']
+      : r.type === 'connected' ? (CARD_FIELDS.some((k) => k in r.fields) ? [] : ['no_connected_fields'])
+      : EXPECTED.twin.filter((k) => !(k in r.fields));
     if (missing.length) await logParse(env, 'ai', missing, r.raw);
   }
   return json(200, { fields, cards: reads.map((r) => r.type) });
@@ -239,7 +255,7 @@ async function readCards(request, env) {
 async function clientParseLog(request, env) {
   if (await limited(request, env, 'log')) return json(429, SLOW_DOWN);
   const body = await readJson(request);
-  const known = new Set([...CARD_FIELDS, ...TWIN_FIELDS, 'unrecognized_card']);
+  const known = new Set([...CARD_FIELDS, ...TWIN_FIELDS, 'unrecognized_card', 'no_connected_fields']);
   const missing = (Array.isArray(body.missing) ? body.missing : []).filter((k) => known.has(k)).slice(0, 12);
   if (!missing.length) return json(400, { error: 'Nothing to log.' });
   await logParse(env, 'ocr', missing, text(String(body.detail ?? '').replace(/\n/g, ' / '), 1500));
@@ -248,33 +264,53 @@ async function clientParseLog(request, env) {
 
 // ---------- matching ----------
 async function findMatches(env, me) {
-  const [cands, shares] = await Promise.all([
-    env.DB
-      .prepare('SELECT * FROM profiles WHERE id != ? AND (bridge_key = ? OR song_key = ?) ORDER BY updated_at DESC LIMIT 200')
-      .bind(me.id, me.bridge_key, me.song_key)
-      .all(),
+  // Candidates come from two directions: people holding the same connected card, and people
+  // the twin-card facts point at (for profiles that have no connected card to go on).
+  const anchors = [];
+  const anchorArgs = [];
+  if (me.bridge_key) { anchors.push('bridge_key = ?'); anchorArgs.push(me.bridge_key); }
+  if (me.song_key) { anchors.push('song_key = ?'); anchorArgs.push(me.song_key); }
+
+  const facts = ['(twin_sign = ? AND (twin_age IS NULL OR twin_age BETWEEN ? AND ?))']; // their card describes me
+  const factArgs = [me.my_sign, me.my_age - 1, me.my_age + 1];
+  if (me.twin_sign) {
+    if (Number.isInteger(me.twin_age)) { facts.push('(my_sign = ? AND my_age BETWEEN ? AND ?)'); factArgs.push(me.twin_sign, me.twin_age - 1, me.twin_age + 1); }
+    else { facts.push('my_sign = ?'); factArgs.push(me.twin_sign); }
+  }
+
+  const query = (where, args, limit) =>
+    env.DB.prepare(`SELECT * FROM profiles WHERE id != ? AND (${where.join(' OR ')}) ORDER BY updated_at DESC LIMIT ${limit}`).bind(me.id, ...args).all();
+  const [byCard, byFacts, shares] = await Promise.all([
+    anchors.length ? query(anchors, anchorArgs, 200) : { results: [] },
+    query(facts, factArgs, 300),
     env.DB.prepare('SELECT from_id, to_id FROM shares WHERE from_id = ? OR to_id = ?').bind(me.id, me.id).all(),
   ]);
+  const cands = new Map([...byCard.results, ...byFacts.results].map((p) => [p.id, p]));
   const iShared = new Set(shares.results.filter((s) => s.from_id === me.id).map((s) => s.to_id));
   const theyShared = new Set(shares.results.filter((s) => s.to_id === me.id).map((s) => s.from_id));
 
   const matches = [];
   let unverified = 0;
-  for (const them of cands.results) {
-    if (verify(me, them)) {
+  for (const them of cands.values()) {
+    const c = compare(me, them);
+    if (isMatch(c)) {
       const mutual = iShared.has(them.id) && theyShared.has(them.id);
       matches.push({
         ref: them.id,
         display_name: them.display_name,
+        confidence: c.confidence,
+        // Did THEIR twin card describe me? False when they left it blank: worth knowing before sharing contact.
+        describes_you: c.factHits[1] >= 2,
         you_shared: iShared.has(them.id),
         they_shared: theyShared.has(them.id),
         contact: mutual ? them.contact : null, // only after both people agree
       });
-    } else if (score(me, them).score >= 80) {
-      // Has the public part of the card but not the proof. Counted, never shown.
+    } else if (c.anchor) {
+      // Holds the public part of the card but not enough proof. Counted, never shown.
       unverified += 1;
     }
   }
+  matches.sort((a, b) => b.confidence - a.confidence);
   return { matches: matches.slice(0, 5), unverified };
 }
 
@@ -312,7 +348,7 @@ async function api(request, env, pathname) {
   if (m[2] === '/share' && method === 'POST') {
     const { ref } = await readJson(request);
     const them = typeof ref === 'string' ? await env.DB.prepare('SELECT * FROM profiles WHERE id = ?').bind(ref).first() : null;
-    if (!them || them.id === me.id || !verify(me, them)) return json(404, { error: 'No such match.' });
+    if (!them || them.id === me.id || !isMatch(compare(me, them))) return json(404, { error: 'No such match.' });
     await env.DB.prepare('INSERT OR IGNORE INTO shares (from_id, to_id) VALUES (?, ?)').bind(me.id, them.id).run();
     return json(200, { shared: true });
   }

@@ -5,10 +5,10 @@
   const FORM_STEPS = ['cards', 'you'];
   const ORDER = ['intro', ...FORM_STEPS, 'results'];
   const FIELDS = [
-    'bridge_artist_a', 'bridge_artist_b', 'connected_song', 'shared_artist_count', 'shared_genre', 'connected_song_plays',
+    'bridge_artist_a', 'bridge_artist_b', 'connected_song', 'shared_artist_count', 'shared_genre', 'shared_listening_age_decade', 'connected_song_plays',
     'twin_city', 'twin_age', 'twin_sign', 'my_age', 'my_sign', 'my_city', 'display_name', 'contact',
   ];
-  const NUMERIC = new Set(['shared_artist_count', 'connected_song_plays', 'twin_age', 'my_age']);
+  const NUMERIC = new Set(['shared_artist_count', 'shared_listening_age_decade', 'connected_song_plays', 'twin_age', 'my_age']);
 
   // Anonymous funnel events for Tag Manager. Event names only: no personal data.
   const track = (event) => { (window.dataLayer = window.dataLayer || []).push({ event }); };
@@ -55,9 +55,37 @@
   const initials = (name) =>
     [...String(name).trim()].filter((c) => /[\p{L}\p{N}]/u.test(c)).slice(0, 1).join('').toUpperCase() || '?';
 
+  // ---------- "My card didn't show this" ----------
+  // Every card field can be marked as not shown, so an empty box reads as a choice, not a mistake.
+  const SKIP_LABEL = "My card didn't show this";
+  function setSkipped(input, skipped) {
+    const wrap = input.closest('.field');
+    if (!wrap) return;
+    input.disabled = skipped;
+    if (skipped) input.value = '';
+    wrap.classList.toggle('skipped', skipped);
+    wrap.querySelector('.skip').textContent = skipped ? 'Not on my card. Undo' : SKIP_LABEL;
+  }
+  function setUpSkips() {
+    for (const input of form.querySelectorAll('[data-skip]')) {
+      const label = input.closest('label');
+      const wrap = el('div', 'field');
+      label.replaceWith(wrap);
+      wrap.append(label, button(SKIP_LABEL, 'skip', () => setSkipped(input, !input.disabled)));
+    }
+  }
+  // Mirrors hasEnough() in lib/match.js: bridge artists, or location plus two more twin details.
+  function hasEnough(d) {
+    if (d.bridge_artist_a && d.bridge_artist_b) return true;
+    if (!d.twin_city) return false;
+    const others = (d.twin_city.split(',').filter((s) => s.trim()).length > 1 ? 1 : 0) + (d.twin_age !== null ? 1 : 0) + (d.twin_sign ? 1 : 0);
+    return others >= 2;
+  }
+
   function showError(msg) {
     errorBox.textContent = msg || '';
     errorBox.hidden = !msg;
+    if (msg) errorBox.scrollIntoView({ block: 'center' });
   }
 
   function show(name) {
@@ -79,6 +107,7 @@
       if (input.type !== 'checkbox' && input.tagName === 'INPUT') input.value = input.value.trim();
       if (!input.checkValidity()) { input.reportValidity(); return false; }
     }
+    if (name === 'cards' && !hasEnough(readForm())) { showError('Add a couple more details so we can match you.'); return false; }
     return true;
   }
 
@@ -92,6 +121,7 @@
     return data;
   }
   function fillForm(data) {
+    for (const input of form.querySelectorAll('[data-skip]')) setSkipped(input, false);
     for (const k of FIELDS) form.elements[k].value = data?.[k] ?? '';
     form.elements.consent.checked = !!data;
   }
@@ -210,7 +240,9 @@
       out.bridge_artist_a = tidy(m[1]);
       out.bridge_artist_b = tidy(m[2]).replace(/\.$/, '');
     }
-    if ((m = /(\d+) of (?:our|your) top artists/i.exec(flat))) out.shared_artist_count = m[1];
+    if ((m = /(\d+) of (?:our|your) top artists/i.exec(flat)) || (m = /overlap(?:s|ped)? (?:with|on|in) (\d+) top artists/i.exec(flat))) out.shared_artist_count = m[1];
+    // Wrapped's "listening age" decade for the pair. Never a person's real age.
+    if ((m = /listening ages? (?:are|is|were) both in (?:the|your|their|our) (\d{2})s/i.exec(flat))) out.shared_listening_age_decade = m[1];
     if ((m = /share (.+?) as (?:a|your|our) top genre/i.exec(flat))) out.shared_genre = tidy(m[1]);
     // "(We|You) each played SONG by ARTIST [more than] N times"
     if ((m = /each played (.+?) by .+? (?:more than |over )?(\d+) times?/i.exec(flat)) || (m = /each played (.+?) (?:more than |over )?(\d+) times?/i.exec(flat))) {
@@ -225,7 +257,7 @@
       if (city) out.twin_city = city;
       const sign = SIGNS.find((s) => new RegExp(`\\b${s}\\b`, 'i').test(flat));
       if (sign) out.twin_sign = sign;
-      const age = lines.findIndex((l) => /\bage\b/i.test(l));
+      const age = lines.findIndex((l) => /\bage\b/i.test(l) && !/listening age/i.test(l));
       if (age !== -1 && ((m = /\bage:?\s*(\d{2})\b/i.exec(lines[age])) || (m = /\b(\d{2})\b/.exec(lines[age + 1] || '')))) out.twin_age = m[1];
     }
     return out;
@@ -264,19 +296,14 @@
       catch { status.textContent = "Couldn't read screenshots right now. Type it in below."; return; }
     }
     const keys = Object.keys(found).filter((k) => form.elements[k] && found[k] !== null && found[k] !== '');
-    for (const k of keys) form.elements[k].value = found[k];
-    // Highlight whatever still needs typing so the confirm step is obvious.
-    const todo = CARD_REQUIRED.filter((k) => !form.elements[k].value);
-    for (const k of CARD_REQUIRED) form.elements[k].classList.toggle('needs', todo.includes(k));
+    for (const k of keys) { setSkipped(form.elements[k], false); form.elements[k].value = found[k]; }
     if (!keys.length) {
       status.textContent = "Couldn't find a twin card in that. Type it in below.";
       return;
     }
     status.classList.add('ok');
     track('screenshots_read');
-    status.textContent = todo.length
-      ? `Got ${keys.length} detail${keys.length === 1 ? '' : 's'}. Fill in the ${todo.length} highlighted, and check the rest.`
-      : `Got ${keys.length} details. Check they match your cards, then continue.`;
+    status.textContent = `Got ${keys.length} detail${keys.length === 1 ? '' : 's'}. Check them, then continue. Anything your card didn't show can stay empty.`;
   }
 
   // ---------- shareable card (1080x1920, drawn on canvas) ----------
@@ -426,18 +453,28 @@
     ctx.fillText('?', x2 + 82, y + 6);
     ctx.textBaseline = 'alphabetic';
 
-    // The card, in words
+    // The card, in words. Built from whatever this person's cards actually showed.
+    // Numbers are drawn as bars: they are the part only a real twin knows.
     let ty = 1120;
-    ty = richText(ctx, [['We both go from '], [d.bridge_artist_a, true], [' to '], [d.bridge_artist_b, true], [" like it's nothing."]], cx, ty, 900, 46, C.lime) + 28;
+    const hasBridge = !!(d.bridge_artist_a && d.bridge_artist_b);
     const hasCount = Number.isInteger(d.shared_artist_count);
+    const hasPlays = Number.isInteger(d.connected_song_plays);
+    if (hasBridge) ty = richText(ctx, [['We both go from '], [d.bridge_artist_a, true], [' to '], [d.bridge_artist_b, true], [" like it's nothing."]], cx, ty, 900, 46, C.lime) + 28;
     const line2 = [];
     if (hasCount) line2.push(['000', true, true], [' of our top artists are the same. ']);
     if (d.shared_genre) line2.push(['We share '], [d.shared_genre, true], [' as a top genre. ']);
-    line2.push(['We each played '], [d.connected_song, true], [' '], ['000', true, true], [' times.']);
-    ty = richText(ctx, line2, cx, ty, 900, 46, C.lime) + 28;
+    if (Number.isInteger(d.shared_listening_age_decade)) line2.push(['Our listening ages are both in the '], [`${d.shared_listening_age_decade}s`, true], ['. ']);
+    if (d.connected_song) {
+      line2.push(['We each played '], [d.connected_song, true]);
+      if (hasPlays) line2.push([' '], ['000', true, true], [' times.']);
+      else line2.push([' on repeat.']);
+    }
+    if (line2.length) ty = richText(ctx, line2, cx, ty, 900, 46, C.lime) + 28;
     if (d.twin_city) ty = richText(ctx, [['You are somewhere near '], [d.twin_city, true], ['.']], cx, ty, 900, 46, C.lime) + 28;
-    ty = richText(ctx, [[hasCount ? 'Only my real twin knows the two hidden numbers.' : 'Only my real twin knows the hidden number.']], cx, ty - 4, 900, 38, C.peri) + 36;
-    richText(ctx, [['Got this card? Prove it at'], [' ' + location.host.replace(/^www\./, ''), true]], cx, ty, 900, 46, '#ffffff');
+    const hidden = (hasCount ? 1 : 0) + (hasPlays ? 1 : 0);
+    const tease = hidden === 2 ? 'Only my real twin knows the two hidden numbers.' : hidden === 1 ? 'Only my real twin knows the hidden number.' : 'Only my real twin can prove it.';
+    ty = richText(ctx, [[tease]], cx, ty - 4, 900, 38, C.peri) + 36;
+    richText(ctx, [[hasBridge || d.connected_song ? 'Got this card? Prove it at' : 'Is this you? Prove it at'], [' ' + location.host.replace(/^www\./, ''), true]], cx, ty, 900, 46, '#ffffff');
 
     // Footer
     ctx.textAlign = 'center';
@@ -514,9 +551,12 @@
     const card = el('div', 'card hit');
     const who = el('div', 'who');
     const text = el('div');
-    text.append(el('div', 'name', m.display_name), el('div', 'verdict', "Verified twin. It's them."));
+    text.append(el('div', 'name', m.display_name), el('div', 'verdict', m.confidence >= 95 ? `It's them. ${m.confidence}% match` : `Looks like them. ${m.confidence}% match`));
     who.append(halo(initials(m.display_name), 'avatar'), text);
     card.append(who);
+    card.append(el('p', m.describes_you ? 'hint ok' : 'hint warn', m.describes_you
+      ? 'Their twin card describes you.'
+      : "They matched your card, but haven't shown a twin card that describes you. Be a little careful before sharing your contact."));
 
     if (m.contact) {
       const c = el('div', 'contact');
@@ -611,7 +651,8 @@
     if (files.length) await readShots(files, $('#shots-status'));
     e.target.value = '';
   });
-  form.addEventListener('input', (e) => e.target.classList?.remove('needs'));
+  setUpSkips();
+  form.addEventListener('input', () => { if (!errorBox.hidden) showError(''); });
   $('#start').addEventListener('click', () => { track('start'); show('cards'); });
   $('#back').addEventListener('click', () => show(ORDER[ORDER.indexOf(current) - 1]));
   form.addEventListener('submit', (e) => {
