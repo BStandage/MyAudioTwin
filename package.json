@@ -6,7 +6,7 @@
   "description": "Find the person on the other side of your audio twin card.",
   "scripts": {
     "dev": "wrangler d1 migrations apply myaudiotwin --local && wrangler dev",
-    "deploy": "wrangler d1 migrations apply myaudiotwin --remote && wrangler deploy",
+    "deploy": "wrangler d1 migrations apply myaudiotwin --remote && wrangler deploy && wrangler deploy -c www/wrangler.toml",
     "test": "node --test"
   },
   "devDependencies": {
