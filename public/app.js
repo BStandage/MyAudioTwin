@@ -273,12 +273,13 @@
     do { ctx.font = `${weight} ${size}px ${family}`; size -= 2; } while (ctx.measureText(text).width > maxWidth && size > 20);
   }
 
-  // Centered, wrapped text where some runs are bold. parts: [[text, bold], ...]. Returns next y.
+  // Centered, wrapped text where some runs are bold. parts: [[text, bold, redact], ...]. Returns next y.
+  // A redacted run is drawn as a solid bar the width of its text: deliberately hidden, not missing.
   function richText(ctx, parts, cx, y, maxWidth, size, color) {
     const font = (bold) => `${bold ? 700 : 400} ${size}px ${BODY}`;
     const words = [];
-    for (const [t, bold] of parts) {
-      for (const w of String(t).split(/(\s+)/)) if (w) words.push({ w: /^\s+$/.test(w) ? ' ' : w, bold });
+    for (const [t, bold, redact] of parts) {
+      for (const w of String(t).split(/(\s+)/)) if (w) words.push({ w: /^\s+$/.test(w) ? ' ' : w, bold, redact });
     }
     const lines = [[]];
     let width = 0;
@@ -296,7 +297,21 @@
     for (const line of lines) {
       while (line.length && line.at(-1).w === ' ') line.pop();
       let x = cx - line.reduce((n, w) => n + w.width, 0) / 2;
-      for (const word of line) { ctx.font = font(word.bold); ctx.fillText(word.w, x, y); x += word.width; }
+      for (const word of line) {
+        ctx.font = font(word.bold);
+        if (word.redact) {
+          ctx.save();
+          ctx.fillStyle = C.coral;
+          ctx.beginPath();
+          if (ctx.roundRect) ctx.roundRect(x, y - size * 0.82, word.width, size * 1.02, size * 0.26);
+          else ctx.rect(x, y - size * 0.82, word.width, size * 1.02);
+          ctx.fill();
+          ctx.restore();
+        } else {
+          ctx.fillText(word.w, x, y);
+        }
+        x += word.width;
+      }
       y += size * 1.38;
     }
     return y;
@@ -372,10 +387,10 @@
     // The card, in words
     let ty = 1120;
     ty = richText(ctx, [['We both go from '], [d.bridge_artist_a, true], [' to '], [d.bridge_artist_b, true], [" like it's nothing."]], cx, ty, 900, 46, C.lime) + 28;
-    const line2 = [['??', true], [' of our top artists are the same. We each played '], [d.connected_song, true], [' more than '], ['??', true], [' times.']];
+    const line2 = [['000', true, true], [' of our top artists are the same. We each played '], [d.connected_song, true], [' more than '], ['000', true, true], [' times.']];
     ty = richText(ctx, line2, cx, ty, 900, 46, C.lime) + 28;
     if (d.twin_city) ty = richText(ctx, [['You are somewhere near '], [d.twin_city, true], ['.']], cx, ty, 900, 46, C.lime) + 28;
-    ty = richText(ctx, [['Only my real twin knows the missing numbers.']], cx, ty - 4, 900, 38, C.peri) + 36;
+    ty = richText(ctx, [['Only my real twin knows the two hidden numbers.']], cx, ty - 4, 900, 38, C.peri) + 36;
     richText(ctx, [['Got this card? Prove it at'], [' ' + location.host.replace(/^www\./, ''), true]], cx, ty, 900, 46, '#ffffff');
 
     // Footer
@@ -514,7 +529,10 @@
     } else {
       results.append(
         el('h2', 'coral', 'Not yet.'),
-        el('p', 'lede', "Your twin hasn't shown up. Post your card. When they see it and prove it here, this page will show them."),
+        el('p', 'lede', "Your twin hasn't signed up yet. Check back later to see if they've been found."),
+        el('p', 'callout', 'You are saved on this device. Open myaudiotwin.app again any time and this page will show your twin the moment they join.'),
+        el('p', 'section-label', 'Help them find you'),
+        el('p', 'hint', 'Post this card. When your twin sees it, they can prove it here.'),
         await posterSection(),
       );
     }
@@ -522,7 +540,7 @@
       results.append(el('p', 'hint warn', `${unverified} ${unverified === 1 ? 'person has' : 'people have'} entered your card but couldn't prove it, so we haven't shown them to you. If you were expecting your twin, ask them to double-check their details.`));
     }
     results.append(
-      el('p', 'hint', 'Your real twin shows up on this page. Anyone who just DMs you is unverified. Come back in this browser to check.'),
+      el('p', 'hint', 'Your real twin only ever shows up on this page. Anyone who just DMs you is unverified.'),
       actions(),
     );
   }
