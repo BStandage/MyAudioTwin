@@ -126,6 +126,36 @@
     form.elements.consent.checked = !!data;
   }
 
+  // Front page: scrolling totals of who is still waiting. Purely decorative, fails silently.
+  async function loadTicker() {
+    try {
+      const res = await fetch('/api/waiting');
+      if (!res.ok) return;
+      const data = await res.json();
+      const lines = [[data.total, 'people have joined so far'], [data.waiting, 'are still waiting for their twin'], ...data.lines]
+        .filter((l) => l[0] > 0);
+      if (lines.length < 3) return;
+      // Keep the two totals first, shuffle the rest so every visit reads differently.
+      const rest = lines.slice(2);
+      for (let i = rest.length - 1; i > 0; i--) { const j = Math.floor(Math.random() * (i + 1)); [rest[i], rest[j]] = [rest[j], rest[i]]; }
+      const all = [...lines.slice(0, 2), ...rest];
+      const track = $('#ticker .ticker-track');
+      // Two copies back to back, so the loop has no seam.
+      for (let copy = 0; copy < 2; copy++) {
+        for (const [n, text] of all) {
+          const span = document.createElement('span');
+          const b = document.createElement('b');
+          b.textContent = Number(n).toLocaleString();
+          span.append(b, ' ' + text);
+          if (copy) span.setAttribute('aria-hidden', 'true');
+          track.append(span);
+        }
+      }
+      track.style.setProperty('--ticker-time', all.length * 4 + 's');
+      $('#ticker').hidden = false;
+    } catch { /* no ticker */ }
+  }
+
   async function api(method, path, body) {
     const res = await fetch(path, {
       method,
@@ -654,6 +684,7 @@
   setUpSkips();
   form.addEventListener('input', () => { if (!errorBox.hidden) showError(''); });
   $('#start').addEventListener('click', () => { track('start'); show('cards'); });
+  loadTicker();
   $('#back').addEventListener('click', () => show(ORDER[ORDER.indexOf(current) - 1]));
   form.addEventListener('submit', (e) => {
     e.preventDefault(); // Enter key and the round button both land here

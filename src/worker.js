@@ -1,4 +1,4 @@
-import { bridgeKey, normSong, compare, isMatch, hasEnough } from '../lib/match.js';
+import { norm, cityKey, bridgeKey, normSong, compare, isMatch, hasEnough } from '../lib/match.js';
 
 const SIGNS = ['Aries', 'Taurus', 'Gemini', 'Cancer', 'Leo', 'Virgo', 'Libra', 'Scorpio', 'Sagittarius', 'Capricorn', 'Aquarius', 'Pisces'];
 const COLS = [
@@ -314,11 +314,87 @@ async function findMatches(env, me) {
   return { matches: matches.slice(0, 5), unverified };
 }
 
+// ---------- who is still waiting (public, totals only) ----------
+// Lines for the ticker on the front page. Everything here is a count over several people:
+// nobody's own age, sign or city is ever sent, and a group has to have WAITING_MIN people in it.
+const WAITING_MIN = 3;
+const WAITING_TTL = 300; // seconds; cached at the edge so the page costs no database reads
+
+const CLEAN = /^[\p{L}\p{M}\p{N} .'&!+\-]{2,28}$/u;
+const titled = (s) => (s === s.toLowerCase() ? s.replace(/(^|[\s-])(\p{L})/gu, (m, a, b) => a + b.toUpperCase()) : s);
+
+// Group free-typed names by their normalized key, label each group with its most common spelling.
+function tally(pairs) {
+  const groups = new Map();
+  for (const [key, raw] of pairs) {
+    const label = String(raw ?? '').trim().replace(/\s+/g, ' ');
+    if (!key || !CLEAN.test(label)) continue;
+    const g = groups.get(key) ?? { n: 0, spellings: new Map() };
+    g.n += 1;
+    g.spellings.set(label, (g.spellings.get(label) ?? 0) + 1);
+    groups.set(key, g);
+  }
+  return [...groups.values()]
+    .filter((g) => g.n >= WAITING_MIN)
+    .sort((a, b) => b.n - a.n)
+    .map((g) => {
+      const spellings = [...g.spellings].sort((a, b) => b[1] - a[1]);
+      const cased = spellings.find(([s]) => s !== s.toLowerCase());
+      return { n: g.n, label: cased ? cased[0] : titled(spellings[0][0]) };
+    });
+}
+
+async function waiting(env) {
+  const { results } = await env.DB
+    .prepare('SELECT bridge_artist_a, bridge_artist_b, bridge_key, my_city, my_age, my_sign FROM profiles ORDER BY created_at DESC LIMIT 20000')
+    .all();
+  const seen = new Map();
+  for (const p of results) if (p.bridge_key) seen.set(p.bridge_key, (seen.get(p.bridge_key) ?? 0) + 1);
+  // Still waiting: nobody else has entered the same bridge artists yet.
+  const alone = results.filter((p) => !p.bridge_key || seen.get(p.bridge_key) === 1);
+
+  const artists = tally(alone.flatMap((p) => [[norm(p.bridge_artist_a), p.bridge_artist_a], [norm(p.bridge_artist_b), p.bridge_artist_b]]));
+  const cities = tally(alone.map((p) => [cityKey(p.my_city), String(p.my_city ?? '').split(',')[0]]));
+  const signs = tally(alone.map((p) => [norm(p.my_sign), p.my_sign]));
+  const decades = new Map();
+  for (const p of alone) {
+    if (!Number.isInteger(p.my_age)) continue;
+    const d = Math.floor(p.my_age / 10) * 10;
+    decades.set(d, (decades.get(d) ?? 0) + 1);
+  }
+
+  // Each line is [count, text]; the page puts the count in front.
+  const lines = [];
+  for (const a of artists.slice(0, 14)) lines.push([a.n, `${a.label} fans are still waiting for their twin`]);
+  for (const c of cities.slice(0, 12)) lines.push([c.n, `people from ${c.label} are still waiting for their twin`]);
+  for (const s of signs.slice(0, 4)) lines.push([s.n, `${s.label.endsWith('s') ? s.label : s.label + 's'} are still waiting`]);
+  for (const [d, n] of [...decades].sort((a, b) => b[1] - a[1]).slice(0, 3)) {
+    if (n >= WAITING_MIN) lines.push([n, d < 20 ? 'teenagers are still waiting' : `people in their ${d}s are still waiting`]);
+  }
+  return { total: results.length, waiting: alone.length, lines };
+}
+
+async function waitingCached(request, env, ctx) {
+  const key = new Request(new URL('/api/waiting', request.url).toString());
+  const hit = await caches.default.match(key);
+  if (hit) return hit;
+  const res = new Response(JSON.stringify(await waiting(env)), {
+    headers: {
+      'Content-Type': 'application/json; charset=utf-8',
+      'Cache-Control': `public, max-age=${WAITING_TTL}`,
+      'X-Content-Type-Options': 'nosniff',
+    },
+  });
+  ctx.waitUntil(caches.default.put(key, res.clone()));
+  return res;
+}
+
 // ---------- routes ----------
-async function api(request, env, pathname) {
+async function api(request, env, pathname, ctx) {
   const { method } = request;
 
   if (pathname === '/api/health') return json(200, { ok: true });
+  if (pathname === '/api/waiting' && method === 'GET') return waitingCached(request, env, ctx);
   if (pathname === '/api/read-cards' && method === 'POST') return readCards(request, env);
   if (pathname === '/api/parse-log' && method === 'POST') return clientParseLog(request, env);
 
@@ -376,11 +452,11 @@ async function api(request, env, pathname) {
 }
 
 export default {
-  async fetch(request, env) {
+  async fetch(request, env, ctx) {
     const { pathname } = new URL(request.url);
     if (!pathname.startsWith('/api/')) return env.ASSETS.fetch(request); // static site (see public/_headers)
     try {
-      return await api(request, env, pathname);
+      return await api(request, env, pathname, ctx);
     } catch (err) {
       if (!err.status) console.error(err);
       return json(err.status || 500, { error: err.status ? 'Bad request.' : 'Something broke on our end.' });
