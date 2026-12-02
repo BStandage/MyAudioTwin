@@ -228,13 +228,20 @@ async function readWithGemini(env, b64) {
     .bind(`gemini:${day}`, Date.now() + 2 * 86_400_000)
     .first();
   if (used.n > cap) throw new Error('gemini daily cap reached');
-  const res = await fetch('https://generativelanguage.googleapis.com/v1beta/openai/chat/completions', {
+  const ask = () => fetch('https://generativelanguage.googleapis.com/v1beta/openai/chat/completions', {
     method: 'POST',
     headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${env.GEMINI_API_KEY}` },
     body: JSON.stringify({ model: env.GEMINI_MODEL || 'gemini-3.5-flash-lite', messages: readMessages(b64, JSON_ONLY), temperature: 0, max_tokens: 800 }),
     signal: AbortSignal.timeout(20_000),
   });
-  if (!res.ok) throw new Error(`gemini ${res.status}: ${(await res.text()).slice(0, 200)}`);
+  let res = await ask();
+  // Per-minute quota: a short wait is usually enough to get through.
+  for (const wait of [1500, 3000]) {
+    if (res.status !== 429) break;
+    await new Promise((r) => setTimeout(r, wait));
+    res = await ask();
+  }
+  if (!res.ok) throw new Error(`gemini ${res.status}: ${(await res.text()).replace(/s+/g, ' ').slice(0, 700)}`);
   const data = await res.json();
   return String(data?.choices?.[0]?.message?.content ?? '');
 }
