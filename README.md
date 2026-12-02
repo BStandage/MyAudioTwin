@@ -77,9 +77,12 @@ Two people are shown to each other when all of these hold:
 - at least 2 matching details that are **not** on the public share card (play count, artist count, age, star
   sign), so copying someone's post is never enough
 - if both gave bridge artists, they are the same pair
+- they do not hold the identical twin card (that is one person who signed up twice)
 - a filled-in twin card must not plainly describe someone else: where 2+ facts were compared in a direction,
-  at least half agree
-- with no matching bridge artists or song (twin-card-only profiles), at least 4 facts were compared, in both directions
+  at least half agree. A different city is ignored rather than counted as a miss (the card names a nearby
+  metro area, people type their own town), so city can only add points
+- with no matching bridge artists or song (twin-card-only profiles), each card gets the other person's age and
+  star sign right, and at least one card names the other person's city
 
 People who share a card's public part but fail these are counted ("1 person entered your card but couldn't
 prove it") and never shown. A match shows the other person's display name, the confidence, and whether their

@@ -115,9 +115,19 @@ test('one person typed only bridge artists, the other has a full card', () => {
 });
 
 test('age may be off by one; a wrong fact lowers confidence instead of blocking', () => {
-  const c = compare(ana(), bo({ my_age: 25, my_city: 'Melbourne' }));
+  const c = compare(ana(), bo({ my_age: 25, my_sign: 'Taurus' }));
   assert.equal(c.confidence < 100, true);
   assert.equal(isMatch(c), true);
+});
+
+test('a different city is ignored, never held against real twins', () => {
+  // Seen live: same card, exact ages both ways, but each typed a town the other's card did not name,
+  // and one star sign was off.
+  const c = compare(ana({ my_city: 'St. Petersburg' }), bo({ my_city: 'Parramatta', my_sign: 'Taurus' }));
+  assert.deepEqual(c.facts, [2, 2]); // age and sign each way; the cities are not counted at all
+  assert.deepEqual(c.factHits, [1, 2]);
+  assert.equal(isMatch(c), true);
+  assert.equal(compare(ana(), bo({ my_city: 'Melbourne' })).confidence, 100);
 });
 
 test('copying the public share card is not enough', () => {
@@ -161,7 +171,21 @@ test('twin-card-only profiles match on facts in both directions', () => {
   assert.equal(c.anchor, false);
   assert.equal(c.overlap, 6);
   assert.equal(isMatch(c), true);
+  // one wrong detail, or no city in common, and it could be any of thousands of strangers
+  assert.equal(matched(a, { ...b, my_sign: 'Taurus' }), false);
+  assert.equal(matched(profile({ ...blank, ...ANA, my_city: 'Orlando' }), { ...b, my_city: 'Perth' }), false);
+  assert.equal(matched(profile({ ...blank, ...ANA, my_city: 'Orlando' }), b), true); // one city is enough
   // without a shared card detail, three coincidental facts one way are not enough
   const stranger = profile({ ...blank, my_age: 24, my_sign: 'Aries', my_city: 'Sydney' });
   assert.equal(matched(a, stranger), false);
+});
+
+test('the same person signing up twice does not match themselves', () => {
+  // Seen live: same cards entered twice, and the twin happens to be about the same age.
+  const once = ana({ my_age: 25 });
+  const again = ana({ my_age: 25, my_city: 'Clearwater' });
+  const c = compare(once, again);
+  assert.equal(c.sameTwinCard, true);
+  assert.equal(isMatch(c), false);
+  assert.equal(compare(ana(), bo()).sameTwinCard, false);
 });
